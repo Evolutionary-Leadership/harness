@@ -128,6 +128,38 @@ jobs:
           SPEC_UNIVERSE_TOKEN: ${{ secrets.SPEC_UNIVERSE_TOKEN }}
         run: ${{ steps.config.outputs.cmd }}
 
+  # The Postgres major the tests job's service runs: the first line of
+  # .postgres-version, or 18 when the repository has none. One file is the
+  # source for CI, the local test database and the docs, the way .nvmrc is
+  # for Node. A service image is fixed before any step of its own job runs,
+  # so the major is read here and handed over through `needs`. This job
+  # cannot fail on the file's contents: a malformed value is passed through
+  # with an error annotation, and the image pull then fails the tests job
+  # visibly. Failing here instead would leave tests skipped, which the merge
+  # gate reads as a wait, not a red.
+  postgres-version:
+    runs-on: ubuntu-latest
+    outputs:
+      major: ${{ steps.read.outputs.major }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: .postgres-version
+          sparse-checkout-cone-mode: false
+
+      - name: Read .postgres-version
+        id: read
+        run: |
+          MAJOR=18
+          if [ -f .postgres-version ]; then
+            MAJOR=$(head -n 1 .postgres-version | tr -d '[:space:]')
+            [ -n "$MAJOR" ] || MAJOR=18
+          fi
+          case "$MAJOR" in
+            *[!0-9]*) echo "::error file=.postgres-version::'$MAJOR' is not a Postgres major version; the tests job's image pull will fail on it." ;;
+          esac
+          echo "major=$MAJOR" >> "$GITHUB_OUTPUT"
+
   # The tests: line from .harness-version, run against a real Postgres.
   # The job cannot be skipped at job level on a file's contents, so it
   # always exists and its steps are conditioned on the line: a repository
@@ -136,9 +168,10 @@ jobs:
   # duplicated because a template cannot ship a composite action.
   tests:
     runs-on: ubuntu-latest
+    needs: postgres-version
     services:
       postgres:
-        image: postgres:16
+        image: postgres:${{ needs.postgres-version.outputs.major }}
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres

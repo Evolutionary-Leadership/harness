@@ -58,7 +58,7 @@ A conforming request carries **both** of these, and is rejected without either:
 | Where | What |
 |---|---|
 | `params._meta` | `io.modelcontextprotocol/protocolVersion`, `io.modelcontextprotocol/clientInfo`, `io.modelcontextprotocol/clientCapabilities`. All three; a missing one is "Invalid _meta envelope" |
-| Headers | `Mcp-Method` mirroring the body's method, and `Mcp-Name` mirroring `params.name` when the body has one. The server checks headers and body AGREE |
+| Headers | `MCP-Protocol-Version` mirroring the envelope's version, `Mcp-Method` mirroring the body's method, and `Mcp-Name` mirroring `params.name` when the body has one. The server checks headers and body AGREE; since SDK 2.4 a missing `MCP-Protocol-Version` is a -32020 mismatch |
 
 `tests/helpers/mcp-request.ts` builds requests in that shape and is shared by
 both test tiers, so neither drifts into testing the legacy path by accident.

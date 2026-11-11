@@ -85,8 +85,9 @@ A tool test asserts what a CLIENT observes, never how the handler is built.
   handler and assert the `structuredContent`. Add a case for the failure the
   tool can actually have (not found, not yours, bad input).
 - **Build requests with `tests/helpers/mcp-request.ts`.** Never by hand. A
-  request missing the `_meta` envelope or the `Mcp-Method` / `Mcp-Name`
-  headers is classified as 2025-era, and under the SDK's default posture it is
+  request missing the `_meta` envelope or the `MCP-Protocol-Version`,
+  `Mcp-Method` and `Mcp-Name` headers is rejected or classified as 2025-era,
+  and under the SDK's default posture a 2025-era request is
   silently served by the legacy fallback, so the test passes while exercising
   a path this endpoint does not serve.
 - **E2E only for the authorization chain**, which already exists

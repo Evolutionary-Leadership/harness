@@ -298,9 +298,13 @@ jobs:
           # never appear literally in this YAML file.
           railref() { printf '\044'; printf '{'; printf '{%s}}' "$1"; }
           SERVICES_LIST=$(gql "query { project(id: \\\"$PROJECT_ID\\\") { services { edges { node { id name } } } } }")
-          APP_SERVICE_ID=$(echo "$SERVICES_LIST" | jq -r '[.data.project.services.edges[].node | select(.name | test("postgres|db|storage"; "i") | not)][0].id // empty')
-          PG_SVC_NAME=$(echo "$SERVICES_LIST" | jq -r '[.data.project.services.edges[].node | select(.name | test("db|postgres"; "i"))][0].name // empty')
-          PG_SVC_ID=$(echo "$SERVICES_LIST" | jq -r '[.data.project.services.edges[].node | select(.name | test("db|postgres"; "i"))][0].id // empty')
+          # Service filters are anchored (Postgres, <name>-db, <name>-storage).
+          # An unanchored "db" also matched app names like "feedbackgame",
+          # which then lost the app service and could wire DATABASE_URL to
+          # the app itself. Keep all eight filters in this file in step.
+          APP_SERVICE_ID=$(echo "$SERVICES_LIST" | jq -r '[.data.project.services.edges[].node | select(.name | test("^postgres|(^|-)db$|storage"; "i") | not)][0].id // empty')
+          PG_SVC_NAME=$(echo "$SERVICES_LIST" | jq -r '[.data.project.services.edges[].node | select(.name | test("^postgres|(^|-)db$"; "i"))][0].name // empty')
+          PG_SVC_ID=$(echo "$SERVICES_LIST" | jq -r '[.data.project.services.edges[].node | select(.name | test("^postgres|(^|-)db$"; "i"))][0].id // empty')
           PG_REF=$(railref "${PG_SVC_NAME}.DATABASE_URL")
 
           # Pin region for the forked feature environment. environmentCreate
@@ -487,7 +491,7 @@ jobs:
           # matches. Postgres and storage are managed services that do not
           # pull from git, so only the app service needs it.
           SERVICES=$(gql "query { project(id: \\\"$PROJECT_ID\\\") { services { edges { node { id name } } } } }")
-          APP_SERVICE_ID=$(echo "$SERVICES" | jq -r '[.data.project.services.edges[].node | select(.name | test("postgres|db|storage"; "i") | not)][0].id // empty' 2>/dev/null) || true
+          APP_SERVICE_ID=$(echo "$SERVICES" | jq -r '[.data.project.services.edges[].node | select(.name | test("^postgres|(^|-)db$|storage"; "i") | not)][0].id // empty' 2>/dev/null) || true
           if [ -n "$APP_SERVICE_ID" ]; then
             gql "mutation { serviceInstanceRedeploy(environmentId: \\\"$ENV_ID\\\", serviceId: \\\"$APP_SERVICE_ID\\\") }" > /dev/null || true
             echo "Redeployed app service from $FEATURE_BRANCH"
@@ -559,8 +563,8 @@ jobs:
           fi
 
           SERVICES=$(gql "query { project(id: \\\"$PROJECT_ID\\\") { services { edges { node { id name } } } } }")
-          APP_SERVICE_ID=$(echo "$SERVICES" | jq -r '[.data.project.services.edges[].node | select(.name | test("postgres|db|storage"; "i") | not)][0].id // empty' 2>/dev/null) || true
-          PG_SVC_ID=$(echo "$SERVICES" | jq -r '[.data.project.services.edges[].node | select(.name | test("db|postgres"; "i"))][0].id // empty' 2>/dev/null) || true
+          APP_SERVICE_ID=$(echo "$SERVICES" | jq -r '[.data.project.services.edges[].node | select(.name | test("^postgres|(^|-)db$|storage"; "i") | not)][0].id // empty' 2>/dev/null) || true
+          PG_SVC_ID=$(echo "$SERVICES" | jq -r '[.data.project.services.edges[].node | select(.name | test("^postgres|(^|-)db$"; "i"))][0].id // empty' 2>/dev/null) || true
 
           # Read the current per-instance region so we only redeploy the app
           # when the region actually has to change. If the query field is
@@ -715,7 +719,7 @@ jobs:
             exit 0
           fi
           SERVICES=$(gql "query { project(id: \\\"$PROJECT_ID\\\") { services { edges { node { id name } } } } }")
-          APP_SERVICE_ID=$(echo "$SERVICES" | jq -r '[.data.project.services.edges[].node | select(.name | test("postgres|db|storage"; "i") | not)][0].id // empty' 2>/dev/null) || true
+          APP_SERVICE_ID=$(echo "$SERVICES" | jq -r '[.data.project.services.edges[].node | select(.name | test("^postgres|(^|-)db$|storage"; "i") | not)][0].id // empty' 2>/dev/null) || true
           if [ -z "$APP_SERVICE_ID" ]; then
             echo "::warning::No app service found in '$FEATURE_NAME'; $FILE not applied."
             exit 0
@@ -812,7 +816,7 @@ jobs:
 
           # Find the app service (filter out managed Postgres/storage).
           SERVICES=$(gql "query { project(id: \\\"$PROJECT_ID\\\") { services { edges { node { id name } } } } }")
-          APP_SERVICE_ID=$(echo "$SERVICES" | jq -r '[.data.project.services.edges[].node | select(.name | test("postgres|db|storage"; "i") | not)][0].id // empty' 2>/dev/null) || true
+          APP_SERVICE_ID=$(echo "$SERVICES" | jq -r '[.data.project.services.edges[].node | select(.name | test("^postgres|(^|-)db$|storage"; "i") | not)][0].id // empty' 2>/dev/null) || true
           if [ -z "$APP_SERVICE_ID" ]; then
             echo "::warning::No app service found in project; leaving any existing .railway-url alone."
             exit 0

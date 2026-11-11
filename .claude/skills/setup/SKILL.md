@@ -451,7 +451,8 @@ they are in.
   configuration commit is on `preprod`, but the local verify chain
   failed. Report the URLs as on the ok path, then diagnose from the
   `verify-log:` lines; the cause is almost always the local toolchain
-  (Node 22.11+ or pnpm missing or mismatched), and the same chain runs
+  (the Node major in the foundation's `.nvmrc`, or pnpm, missing or
+  mismatched), and the same chain runs
   in CI on every future merge.
 - **`outcome: provisioning-timeout`**: no cleanup commit appeared. Do
   NOT diagnose from the timeout alone; read the workflow run first, at
@@ -528,7 +529,7 @@ Shared core, for everyone:
   `/mcp-tool` for adding the next tool.
 - When foundation = yes: the application is already in place, and the
   verify chain ran alongside provisioning (or was skipped, if the
-  session lacked Node 22.11+ or pnpm; say which, honestly). Name the
+  session lacked the Node major in `.nvmrc` or pnpm; say which, honestly). Name the
   merge gate in one line: `.harness-version` carries a `check:` line and
   a `tests:` line, and every pull request runs both.
   Provisioning migrates the database, runs the idempotent seed, and

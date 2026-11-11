@@ -2,7 +2,10 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { count } from "drizzle-orm";
+import { getAuth } from "@/lib/auth";
 import * as schema from "@/lib/db/schema";
+import { getSeedDemoLogin } from "@/lib/env";
+import { pointAppAt } from "./helpers/app-env";
 import { setupIntegrationDb, type IntegrationDb } from "./helpers/database";
 
 /**
@@ -147,5 +150,28 @@ describe("seed", () => {
     await runSeed({ DEMO_LOGIN_EMAIL: "custom.demo@example.invalid" });
     const users = await ctx.db.select({ email: schema.user.email }).from(schema.user);
     expect(users.map((u) => u.email)).toContain("custom.demo@example.invalid");
+  });
+
+  /**
+   * The demo login is the e2e entry point and the first thing a new scaffold's
+   * owner clicks, so the seeded account has to be one the app's OWN auth
+   * accepts, not merely a row that exists. Better Auth matches a credential
+   * account on providerId "credential" and accountId = the user's id; a seed
+   * that wrote anything else would pass every row-count test above and still
+   * fail every demo sign in with "Invalid email or password".
+   */
+  it("leaves a demo account the app's own auth can sign in with", async () => {
+    await runSeed();
+
+    const restore = pointAppAt(ctx.url);
+    try {
+      const demo = getSeedDemoLogin();
+      const signedIn = await getAuth().api.signInEmail({
+        body: { email: demo.email, password: demo.password },
+      });
+      expect(signedIn.token).toBeTruthy();
+    } finally {
+      await restore();
+    }
   });
 });

@@ -7,7 +7,9 @@ Product vision and the explicit "not built yet" list: [`docs/PROJECT.md`](docs/P
 
 ## Running it locally
 
-Needs Node 22.11+, pnpm, and a PostgreSQL 16 you can reach.
+Needs Node, pnpm and a reachable PostgreSQL, at the versions in
+[`docs/architecture/stack.md`](docs/architecture/stack.md). Install refuses any other
+Node major.
 
 ```bash
 pnpm install
@@ -30,13 +32,14 @@ default and treats the latter as a foreign origin.
 | Script | Does |
 |---|---|
 | `pnpm dev` / `build` / `start` | Next.js dev server, production build, production server |
-| `pnpm verify` | **The real gate.** `typecheck && lint && check:docs && test:run` |
+| `pnpm verify` | **The real gate.** `check:docs && typecheck && lint && test:unit && test:int` |
 | `pnpm typecheck` / `lint` | `tsc --noEmit`, eslint |
 | `pnpm test` / `test:run` | Vitest (unit + integration), watch and once |
 | `pnpm test:e2e` | Playwright. Builds and boots a server itself |
 | `pnpm db:generate` / `db:migrate` / `db:check` / `db:studio` | Drizzle schema and migrations |
 | `pnpm seed` | Idempotent seed, gated on `SEED_DATA=true`, refuses to run on production |
-| `pnpm check:docs` | Mechanical documentation freshness checks |
+| `pnpm check:docs` | Mechanical documentation freshness checks, including the stack document against `package.json` |
+| `pnpm check:audit` | `pnpm audit --audit-level=high`: fails on a high or critical advisory |
 
 This is a pnpm project (pinned via `packageManager`). Never run `npm install`, and
 never commit a `package-lock.json`.
@@ -49,21 +52,25 @@ Playwright claims `*.spec.ts`.
 | Tier | Location | Needs |
 |---|---|---|
 | Unit | `tests/unit/*.test.ts` | nothing |
-| Integration | `tests/integration/*.test.ts` | Docker, or `TEST_DATABASE_URL` pointing at a throwaway Postgres 16 |
+| Integration | `tests/integration/*.test.ts` | Docker, or `TEST_DATABASE_URL` pointing at a throwaway Postgres of the major in `.postgres-version` |
 | E2E | `tests/e2e/*.spec.ts` | nothing; the config builds and starts the app |
 
-## CI runs no tests
+## What CI runs
 
-Worth knowing before you trust a green checkmark. The CI runner has no Docker
-daemon, so the pull request check is:
+Worth knowing before you trust a green checkmark. Every pull request runs the two
+lines in `.harness-version`:
 
 ```
-pnpm install --frozen-lockfile && pnpm typecheck && pnpm lint && pnpm check:docs
+check: pnpm typecheck && pnpm lint && pnpm check:docs && pnpm check:audit && pnpm build
+tests: pnpm test:unit
 ```
 
-**A green PR check means the code typechecks, lints, and the docs are consistent. It
-does not mean any test ran.** Run `pnpm verify` before pushing. Reasoning and
-rejected alternatives: [ADR 0005](docs/decisions/0005-ci-runs-no-tests.md).
+`tests:` runs against a Postgres service of the major in `.postgres-version`.
+**A green PR check means the code typechecks, lints, builds, the docs and the stack
+document are consistent, no high or critical advisory is open, and the unit tier
+passed. The integration and e2e tiers did not run.** Run `pnpm verify` (and
+`pnpm test:e2e` for a journey change) before pushing. Reasoning:
+[ADR 0008](docs/decisions/0008-run-the-unit-tier-in-ci-and-the-integration-tier-with-a-service-container.md).
 
 ## Deployment
 

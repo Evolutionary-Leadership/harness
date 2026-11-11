@@ -1,5 +1,8 @@
 # Testing
 
+The runner, browser and database versions (Vitest, Playwright, Testcontainers,
+the PostgreSQL major) live in [stack.md](./architecture/stack.md), not here.
+
 ## The three tiers
 
 **The file extension picks the runner, so naming is load bearing.** Vitest claims
@@ -9,7 +12,7 @@ nothing runs.
 | Tier | Location | Runner | Needs |
 |---|---|---|---|
 | Unit | `tests/unit/*.test.ts` | Vitest, project `unit` | nothing |
-| Integration | `tests/integration/*.test.ts` | Vitest, project `integration` | one Postgres 16 per run: Docker (Testcontainers), or `TEST_DATABASE_URL` (`scripts/test-db.sh` prints one) |
+| Integration | `tests/integration/*.test.ts` | Vitest, project `integration` | one Postgres per run, of the major in `.postgres-version`: Docker (Testcontainers), or `TEST_DATABASE_URL` (`scripts/test-db.sh` prints one) |
 | E2E | `tests/e2e/*.spec.ts` | Playwright | a running server (the config builds and starts one) |
 
 ## Running them
@@ -143,7 +146,7 @@ elsewhere (locally, or against a deployed preview).
 | Tier | Where |
 |---|---|
 | Unit | Every PR: the `tests:` line in `.harness-version` (`pnpm test:unit`) runs in its own CI job, next to the `check:` line's job; `/implement` runs both; `pnpm verify` locally |
-| Integration | `pnpm verify` locally, and `/implement`'s full check. The CI job that runs `tests:` has a Postgres 16 service and exports `TEST_DATABASE_URL`, so widening the line to `pnpm test:unit && pnpm test:int` is a one-line edit of `.harness-version` |
+| Integration | `pnpm verify` locally, and `/implement`'s full check. The CI job that runs `tests:` has a Postgres service of the major in `.postgres-version` (CI's default when the file is absent) and exports `TEST_DATABASE_URL`, so widening the line to `pnpm test:unit && pnpm test:int` is a one-line edit of `.harness-version` |
 | E2E | By hand, `pnpm test:e2e`, before a change to the journey is pushed. Never in the gate |
 
 **A green PR check means the code typechecks, lints, the docs are consistent, and

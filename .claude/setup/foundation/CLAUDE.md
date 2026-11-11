@@ -24,6 +24,7 @@ Auth, TanStack Query with a fully optimistic UI. Product vision and behaviour li
 | Actions, services, repositories, transactions | [`docs/architecture/server-layers.md`](docs/architecture/server-layers.md) |
 | Schema, migrations, seeding, postgres-js traps | [`docs/architecture/data-model.md`](docs/architecture/data-model.md) |
 | Environment variables, deploy chain, Next config | [`docs/architecture/configuration.md`](docs/architecture/configuration.md) |
+| Versions, pins below latest, known advisories | [`docs/architecture/stack.md`](docs/architecture/stack.md) |
 | Preview URLs, per-environment Postgres | [`docs/architecture/railway-environments.md`](docs/architecture/railway-environments.md) |
 | Auth, sessions, ownership, input trust, limits | [`docs/SECURITY.md`](docs/SECURITY.md) |
 | Where a new test goes, which tier runs where | [`docs/TESTING.md`](docs/TESTING.md) |
@@ -33,14 +34,16 @@ Auth, TanStack Query with a fully optimistic UI. Product vision and behaviour li
 
 ## Stack
 
-Next.js 16 (App Router, Server Components, Server Actions), React 19, TypeScript
-strict, PostgreSQL via Drizzle on the postgres-js driver, Tailwind 4, Zod 4, Better
-Auth (database sessions, argon2id), TanStack Query v5, pino, Vitest 4 with
-Testcontainers and fast-check, Playwright, dnd-kit. pnpm, Node 22.11+. Railway via
-Railpack, no Dockerfile.
+Next.js (App Router, Server Components, Server Actions), React, TypeScript strict,
+PostgreSQL via Drizzle on the postgres-js driver, Tailwind, Zod, Better Auth
+(database sessions, argon2id), TanStack Query, pino, Vitest with Testcontainers
+and fast-check, Playwright, dnd-kit. pnpm. Railway via Railpack, no Dockerfile.
+**Versions live only in [`docs/architecture/stack.md`](docs/architecture/stack.md)**,
+and `check:docs` fails when it and `package.json` disagree.
 
-`typescript` and `eslint` are pinned BELOW latest. This is deliberate and load
-bearing: see the `pins` object in `package.json` and ADR 0002. Do not "fix" them.
+`typescript`, `eslint`, `postgres`, `vitest`, `dotenv`, pnpm and Node are pinned
+BELOW latest. This is deliberate and load bearing: each reason and the command that
+rechecks it is in the stack doc, the decision is ADR 0009. Do not "fix" them.
 
 ## One-way decisions
 
@@ -101,6 +104,7 @@ Things that have already cost someone a session.
 A change is done when all of these hold:
 
 - `pnpm verify` passes (`check:docs && typecheck && lint && test:unit && test:int`)
+- `pnpm check:audit` reports no high or critical advisory (CI runs it on every PR)
 - New behaviour has at least one test, at the LOWEST tier that can hold it
 - Every external input (form data, request body, search params, env var) is
   validated with Zod at the boundary

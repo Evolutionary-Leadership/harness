@@ -499,9 +499,15 @@ cmd_prepare() {
 node_pnpm_usable() {
   command -v node >/dev/null 2>&1 || return 1
   command -v pnpm >/dev/null 2>&1 || return 1
-  # The foundation needs Node 22.11+.
-  node -e 'const [a,b]=process.versions.node.split(".").map(Number);process.exit(a>22||(a===22&&b>=11)?0:1)' \
-    >/dev/null 2>&1
+  # The foundation pins one Node major in its .nvmrc (mirrored by a closed
+  # engines.node range and engine-strict), so any other major fails its
+  # install; skip the chain rather than report that. Read from the
+  # materialized .nvmrc so the next Node bump is one file, not this one too.
+  local want
+  want=$(head -n 1 .nvmrc 2>/dev/null | tr -dc '0-9')
+  [ -n "$want" ] || return 1
+  node -e 'process.exit(Number(process.versions.node.split(".")[0])===Number(process.argv[1])?0:1)' \
+    "$want" >/dev/null 2>&1
 }
 
 substitute_package_name() {
@@ -668,7 +674,9 @@ cmd_apply() {
   # it. The foundation path also records the two CI gate lines: check: is
   # the chain feature-branch-checks.yml's check job runs on every PR (the
   # workflow installs, so the chain does not; the railway variant builds,
-  # because a deploy is what its merge leads to), and tests: is the unit
+  # because a deploy is what its merge leads to; check:audit fails the PR on
+  # a high or critical advisory, so the next disclosure surfaces on the
+  # first PR after it), and tests: is the unit
   # suite its tests job runs against a Postgres service. The concurrent
   # verification below runs the install, typecheck, lint and check:docs
   # only: it omits the railway build and the tests: line, which the
@@ -679,7 +687,7 @@ cmd_apply() {
     { printf 'harness: %s\n' "$variant"; tail -n +2 .harness-version; } > .harness-version.setup-tmp
     mv .harness-version.setup-tmp .harness-version
     if [ "$FOUNDATION" = yes ] && ! grep -q '^check:' .harness-version; then
-      local check_line='pnpm typecheck && pnpm lint && pnpm check:docs'
+      local check_line='pnpm typecheck && pnpm lint && pnpm check:docs && pnpm check:audit'
       [ "$RAILWAY" = yes ] && check_line="$check_line && pnpm build"
       printf 'check: %s\n' "$check_line" >> .harness-version
     fi
@@ -773,7 +781,7 @@ cmd_apply() {
         > "$VERIFY_LOG" 2>&1 &
       verify_pid=$!
     else
-      VERIFY="skipped (Node 22.11+ or pnpm unavailable in this session)"
+      VERIFY="skipped (the Node major in .nvmrc, $(head -n 1 .nvmrc 2>/dev/null | tr -dc '0-9'), or pnpm unavailable in this session)"
     fi
   fi
 

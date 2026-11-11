@@ -23,7 +23,7 @@ PostgreSQL through Drizzle ORM on the `postgres` (postgres-js) driver.
 |---|---|---|
 | `user` | Identity | Better Auth core. Do not add application columns |
 | `session` | Database-backed sessions | Deleting a row revokes immediately (no cookie cache) |
-| `account` | Credentials | `password` holds an argon2id digest |
+| `account` | Credentials | `password` holds an argon2id digest. `issuer` is a nullable residue of Better Auth 1.7.0 to 1.7.2, unread since 1.7.3 (migration `0002` dropped its NOT NULL); dropping the column is a later contract step |
 | `verification` | Email verification tokens | Unused while verification is off |
 | `notebooks` | A note's scope | Unique on `(user_id, name)` |
 | `notes` | The domain entity | See the column notes below |

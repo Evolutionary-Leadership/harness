@@ -19,6 +19,15 @@ set -euo pipefail
 
 PORT="${TEST_DB_PORT:-54329}"
 DIR="${TMPDIR:-/tmp}/$(basename "$(pwd)")-test-db"
+
+# The Postgres major CI's service and the Testcontainers image run: the first
+# line of .postgres-version, 18 without one. Binaries of that major are
+# preferred; another major still starts, with a warning on stderr.
+MAJOR=18
+if [ -f .postgres-version ]; then
+  MAJOR=$(head -n 1 .postgres-version | tr -d '[:space:]')
+  [ -n "$MAJOR" ] || MAJOR=18
+fi
 URL="postgresql://postgres@127.0.0.1:${PORT}/postgres"
 
 OWNER=""
@@ -36,9 +45,13 @@ as_owner() {
 }
 
 find_bin() {
-  # PATH first, then the places distributions install Postgres without
-  # exposing initdb (Debian and Ubuntu keep it under /usr/lib/postgresql).
+  # The configured major's install first, then PATH, then the places
+  # distributions install Postgres without exposing initdb (Debian and Ubuntu
+  # keep it under /usr/lib/postgresql).
   local candidate
+  for candidate in "/usr/lib/postgresql/$MAJOR/bin" "/opt/homebrew/opt/postgresql@$MAJOR/bin" "/usr/local/opt/postgresql@$MAJOR/bin"; do
+    if [ -x "$candidate/$1" ]; then echo "$candidate/$1"; return 0; fi
+  done
   if command -v "$1" >/dev/null 2>&1; then command -v "$1"; return 0; fi
   for candidate in /usr/lib/postgresql/*/bin /usr/local/pgsql/bin /opt/homebrew/opt/postgresql@*/bin /usr/local/opt/postgresql@*/bin; do
     if [ -x "$candidate/$1" ]; then echo "$candidate/$1"; return 0; fi
@@ -65,9 +78,13 @@ fi
 
 INITDB=$(find_bin initdb) || {
   echo "test-db: initdb not found and TEST_DATABASE_URL is unset." >&2
-  echo "Install Postgres 16, start Docker (Testcontainers), or point TEST_DATABASE_URL at a Postgres 16 whose role may CREATE DATABASE." >&2
+  echo "Install Postgres $MAJOR (.postgres-version), start Docker (Testcontainers), or point TEST_DATABASE_URL at a Postgres $MAJOR whose role may CREATE DATABASE." >&2
   exit 1
 }
+FOUND_MAJOR=$("$INITDB" --version 2>/dev/null | sed -E 's/.* ([0-9]+)(\.[0-9]+)*.*/\1/')
+if [ "$FOUND_MAJOR" != "$MAJOR" ]; then
+  echo "test-db: warning: $INITDB is Postgres $FOUND_MAJOR, but .postgres-version (and CI) says $MAJOR." >&2
+fi
 PG_CTL="$(dirname "$INITDB")/pg_ctl"
 PG_ISREADY="$(dirname "$INITDB")/pg_isready"
 

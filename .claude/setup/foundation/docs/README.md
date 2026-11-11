@@ -65,6 +65,7 @@ silently, while the front-matter copy is enforced by `check-docs`.
 | [server-layers.md](./architecture/server-layers.md) | The three layers, the action wrapper and its return shape, executor types, transactions, the action surface table |
 | [data-model.md](./architecture/data-model.md) | Tables, indexes, migrations, the two postgres-js traps, client lifecycle, seeding |
 | [configuration.md](./architecture/configuration.md) | Env schema, the per-environment matrix, reference-vs-literal cloning, trusted origins, the deploy chain |
+| [stack.md](./architecture/stack.md) | Every runtime, tool and package version, the pins below latest with their recheck commands, the known advisories (checked against `package.json` by `check:docs`) |
 | [railway-environments.md](./architecture/railway-environments.md) | Per-environment Postgres, object-storage bucket, app service, and the preview-URL contract |
 
 ### Decisions (ADRs)
@@ -80,12 +81,13 @@ Scaffold the next one with `/document adr <title>`.
 | ADR | Title | Status | Date |
 |---|---|---|---|
 | [0001](./decisions/0001-adopt-the-ai-native-documentation-standard.md) | Adopt the AI-native documentation standard | Accepted | 2026-08-07 |
-| [0002](./decisions/0002-pin-typescript-and-eslint-below-latest.md) | Pin TypeScript and ESLint below latest | Accepted | 2026-08-17 |
+| [0002](./decisions/0002-pin-typescript-and-eslint-below-latest.md) | Pin TypeScript and ESLint below latest | Superseded by 0009 | 2026-08-17 |
 | [0003](./decisions/0003-node-env-is-not-an-environment-label.md) | NODE_ENV is a runtime switch, not an environment label | Accepted | 2026-08-17 |
 | [0004](./decisions/0004-undo-banners-render-outside-the-list.md) | Undo banners render outside the list they archive from | Accepted | 2026-08-17 |
 | [0005](./decisions/0005-ci-runs-no-tests.md) | CI runs no tests, and a green PR check does not mean tests passed | Superseded by 0008 | 2026-08-17 |
 | [0006](./decisions/0006-actions-return-failures-as-values.md) | Actions return failures as values and never throw | Accepted | 2026-08-17 |
 | [0008](./decisions/0008-run-the-unit-tier-in-ci-and-the-integration-tier-with-a-service-container.md) | Run the unit tier in CI, the integration tier with a service container, the e2e tier by hand | Accepted | 2026-09-24 |
+| [0009](./decisions/0009-pin-the-stack-and-gate-on-advisories.md) | Pin the stack in one document, and fail a pull request on an advisory | Accepted | 2026-11-11 |
 
 ### Runbooks
 
@@ -117,6 +119,7 @@ row, the doc change ships in the same commit.
 | A database migration or schema | The data-model architecture doc |
 | A route, tool, command, or event | That subsystem's surface table in `docs/architecture/` |
 | An environment variable | `.env.example` (with a comment saying what it is for) |
+| A dependency, the Node, pnpm or PostgreSQL version, or a pin below latest | `docs/architecture/stack.md` (`check:docs` fails until it matches) |
 | An invariant others must respect | `CLAUDE.md`, plus an ADR when the tradeoff is not obvious |
 | A domain term | `docs/GLOSSARY.md` |
 | Anything auth, secrets, limits, or input trust | `docs/SECURITY.md` |

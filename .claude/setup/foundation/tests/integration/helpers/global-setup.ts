@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
 import postgres from "postgres";
@@ -9,7 +10,7 @@ import type { TestProject } from "vitest/node";
  * Runs once, in Vitest's main process, before any integration file:
  *
  *   1. Adopts the server at TEST_DATABASE_URL, or starts one Testcontainers
- *      Postgres 16 for the whole run.
+ *      Postgres for the whole run, of the major in `.postgres-version`.
  *   2. Migrates from scratch, once, into a template database.
  *   3. Exports the server URL and the template name to the workers, through
  *      process.env (workers fork after this runs, so they inherit it, and so
@@ -41,12 +42,33 @@ export function withDatabase(serverUrl: string, database: string): string {
   return url.toString();
 }
 
+/**
+ * The Postgres major the tests run against: `.postgres-version` at the
+ * repository root, the one file CI's service, scripts/test-db.sh and the docs
+ * read too. 18 when the file is absent, the same default CI applies; a value
+ * that is not a bare major fails here rather than pulling a wrong image.
+ */
+export function postgresMajor(): string {
+  let raw: string;
+  try {
+    raw = readFileSync(new URL("../../../.postgres-version", import.meta.url), "utf8");
+  } catch {
+    return "18";
+  }
+  const major = raw.split("\n")[0]?.trim() || "18";
+  if (!/^\d+$/.test(major)) {
+    throw new Error(`.postgres-version holds "${major}", which is not a Postgres major version.`);
+  }
+  return major;
+}
+
 async function startContainer(): Promise<{ url: string; stop: () => Promise<void> }> {
+  const major = postgresMajor();
   try {
     // Imported lazily so a TEST_DATABASE_URL run never loads Testcontainers
     // (which probes for a Docker socket on import).
     const { PostgreSqlContainer } = await import("@testcontainers/postgresql");
-    const container = await new PostgreSqlContainer("postgres:16-alpine").start();
+    const container = await new PostgreSqlContainer(`postgres:${major}-alpine`).start();
     return {
       url: container.getConnectionUri(),
       // Wrapped rather than returned directly: stop() resolves to a
@@ -59,13 +81,13 @@ async function startContainer(): Promise<{ url: string; stop: () => Promise<void
     // Testcontainers' own message ("Could not find a working container runtime
     // strategy") does not say what to do about it. Say the actionable thing.
     throw new Error(
-      "Integration tests need a Postgres 16 and found neither.\n" +
+      `Integration tests need a Postgres ${major} (from .postgres-version) and found neither.\n` +
         "  - TEST_DATABASE_URL is not set, and\n" +
         "  - Testcontainers could not reach a Docker daemon.\n" +
         "Fix either one:\n" +
         "  - start Docker, or\n" +
         "  - export TEST_DATABASE_URL=$(bash scripts/test-db.sh), which starts a throwaway\n" +
-        "    cluster when initdb is installed, or point it at any Postgres 16 whose role\n" +
+        `    cluster when initdb is installed, or point it at any Postgres ${major} whose role\n` +
         "    may CREATE DATABASE.\n" +
         "See docs/TESTING.md.",
       { cause },
@@ -76,6 +98,19 @@ async function startContainer(): Promise<{ url: string; stop: () => Promise<void
 async function buildTemplate(serverUrl: string): Promise<void> {
   const admin = postgres(serverUrl, { max: 1, onnotice: () => {} });
   try {
+    // An adopted server may run a different major than CI's service. Say so
+    // loudly rather than refuse: a local run on another major still tells the
+    // developer something, but its green is not CI's green.
+    const [row] = await admin<{ num: string }[]>`SELECT current_setting('server_version_num') AS num`;
+    const running = String(Math.floor(Number(row?.num ?? 0) / 10000));
+    const expected = postgresMajor();
+    if (running !== expected) {
+      console.warn(
+        `\nIntegration tests are running against Postgres ${running}, but .postgres-version ` +
+          `(and CI) says ${expected}. Results may differ from CI.\n`,
+      );
+    }
+
     // A stale template from an interrupted run would carry an older schema.
     // FORCE disconnects anything still attached to it.
     await admin.unsafe(`DROP DATABASE IF EXISTS "${TEMPLATE_DATABASE}" WITH (FORCE)`);

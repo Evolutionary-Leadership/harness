@@ -55,12 +55,15 @@ export function mcpRequestBody(
  *
  * `Mcp-Method` mirrors the body's method, and `Mcp-Name` mirrors `params.name`
  * whenever the body carries one, so a gateway can route and authorize without
- * parsing the payload. The server checks that headers and body AGREE and
- * rejects the request when either is missing, so these are not optional
- * decoration.
+ * parsing the payload. `MCP-Protocol-Version` mirrors the version the `_meta`
+ * envelope names. The server checks that headers and body AGREE and rejects
+ * the request when either is missing, so these are not optional decoration.
+ * (SDK 2.0 tolerated a missing `MCP-Protocol-Version`; from 2.4 a body that
+ * names a version without the header is a -32020 header/body mismatch.)
  */
 export function mcpRoutingHeaders(method: string, name?: string): Record<string, string> {
   return {
+    "MCP-Protocol-Version": MCP_PROTOCOL_VERSION,
     "Mcp-Method": method,
     ...(name ? { "Mcp-Name": name } : {}),
   };

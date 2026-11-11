@@ -1,6 +1,6 @@
 # 2. Pin TypeScript and ESLint below latest
 
-- **Status**: Accepted
+- **Status**: Superseded by [0009](./0009-pin-the-stack-and-gate-on-advisories.md), "Pin the stack in one document, and fail a pull request on an advisory"
 - **Date**: 2026-08-17
 
 ## Context

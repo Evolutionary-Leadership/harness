@@ -1,0 +1,16 @@
+# pnpm project settings. pnpm 10 documents its project settings in this file
+# (it still reads them from .npmrc too, but pnpm 11 keeps only registry and auth
+# there). No `packages:` key: this is a single-package repository, not a
+# workspace.
+
+# Refuse to install a dependency whose engines.node this project cannot honour,
+# instead of warning and carrying on.
+engineStrict: true
+
+# ...judged against the FLOOR of engines.node, not against whichever Node
+# happens to run the install. Without this, engineStrict compares against the
+# running Node, so CI on the newest 24.x would accept a dependency that needs a
+# later 24 minor than the ">=24 <25" this repository promises (the way
+# Testcontainers 12 once needed Node >=22.22 while the promise was >=22.11).
+# Keep it at the major in .nvmrc with .0.0; `pnpm check:docs` checks it.
+nodeVersion: 24.0.0

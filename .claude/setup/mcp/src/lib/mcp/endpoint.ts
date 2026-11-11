@@ -28,6 +28,29 @@ function callerFrom(claims: Record<string, unknown>): McpCaller {
 }
 
 /**
+ * The protocol handler the endpoint wraps, before authorization.
+ *
+ * One handler serves every request, and its factory builds a NEW `McpServer`
+ * per request from the caller the guard verified, so no server, transport or
+ * caller identity is shared between two HTTP clients. (SDK versions before
+ * 2.3.0 could deliver one client's messages to another when instances were
+ * shared; the per-request factory is what keeps that impossible here.)
+ *
+ * Exported so the tests exercise this configuration rather than a copy of it.
+ */
+export function createMcpProtocolHandler(): ReturnType<typeof createMcpHandler> {
+  return createMcpHandler(
+    // The factory runs once per request. `authInfo` is whatever the guard
+    // passed in; the handler never reads headers or verifies a token itself.
+    ({ authInfo }) => buildMcpServer(authInfo?.extra?.caller as McpCaller),
+    {
+      legacy: "reject",
+      onerror: (error) => logger.error({ err: error.name }, "mcp handler error"),
+    },
+  );
+}
+
+/**
  * Builds the authorized MCP endpoint as a plain request handler.
  *
  * MODERN ONLY. `legacy: "reject"` means this endpoint speaks MCP revision
@@ -50,15 +73,7 @@ export function createMcpEndpoint(
   auth: McpAuth,
   resource: string = getMcpResource(),
 ): (request: Request) => Promise<Response> {
-  const handler = createMcpHandler(
-    // The factory runs once per request. `authInfo` is whatever the guard below
-    // passed in; the handler never reads headers or verifies a token itself.
-    ({ authInfo }) => buildMcpServer(authInfo?.extra?.caller as McpCaller),
-    {
-      legacy: "reject",
-      onerror: (error) => logger.error({ err: error.name }, "mcp handler error"),
-    },
-  );
+  const handler = createMcpProtocolHandler();
 
   return requireMcpAuth(
     auth,

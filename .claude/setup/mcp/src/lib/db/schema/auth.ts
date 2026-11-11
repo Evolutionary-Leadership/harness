@@ -47,23 +47,20 @@ export const account = pgTable(
   {
     id: text("id").primaryKey(),
     /**
-     * Required by Better Auth 1.7, which the MCP plugin peers. It names the
-     * issuer an account came from, and the adapter refuses to start if the
-     * column is absent.
+     * A residue of Better Auth 1.7.0 to 1.7.2, which required this column and
+     * matched sign in on it. 1.7.3 and later neither read nor write it:
+     * accounts are identified by `providerId` and `accountId`, as in 1.6.
      *
-     * THE DEFAULT IS NOT "credential". Better Auth derives the value for a
-     * locally created account through `createLocalAccountIssuer`, which
-     * prefixes it: an email-and-password account is `local:credential`. Sign
-     * in matches on that exact string, so a row that took a wrong default
-     * would be unfindable and every sign in for it would fail with "Invalid
-     * email or password" and no other symptom.
-     *
-     * The default exists only so this column can be added to a table that
-     * already has rows. `scripts/seed.ts` writes the value explicitly, from
-     * Better Auth's own helper rather than from a literal, so the two cannot
-     * drift.
+     * It stays, NULLABLE, for the rollout. A deploy migrates before the new
+     * instance starts, while the old one (on a 1.7.0 to 1.7.2 release) still
+     * serves and still reads `issuer`; dropping the column in the same release
+     * would break sign in on that instance for the length of the rollout.
+     * Migration 0002 drops the NOT NULL, as the Better Auth 1.7 upgrade guide
+     * prescribes for Postgres, so nothing that stopped writing it can be
+     * rejected by it. Dropping the column is a later contract step, once no
+     * running instance reads it.
      */
-    issuer: text("issuer").notNull().default("local:credential"),
+    issuer: text("issuer").default("local:credential"),
     accountId: text("account_id").notNull(),
     providerId: text("provider_id").notNull(),
     userId: text("user_id")

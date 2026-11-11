@@ -31,7 +31,8 @@ Hashing lives in `src/lib/password.ts`, deliberately separate from the Better Au
 instance, so `scripts/seed.ts` can hash without pulling in auth and a connection
 pool.
 
-Asserted by `tests/integration/auth.test.ts`: the digest is `$argon2id$`, hashes are
+Asserted by `tests/integration/auth.test.ts`, and against the configuration the app
+actually ships (`getAuth()`) by `tests/integration/auth-config.test.ts`: the digest is `$argon2id$`, hashes are
 salted, a wrong password is refused, a corrupted digest reads as "wrong password"
 rather than a 500, and a deleted session row stops validating immediately.
 
@@ -66,6 +67,7 @@ no path into a service that skips a parse.
 | `BETTER_AUTH_SECRET` is per environment | Minimum 32 characters, enforced by the schema. Generate with `openssl rand -base64 32` |
 | Logs redact | `src/lib/logger.ts` redacts `password`, `token`, `cookie`, and `authorization` |
 | Internals never reach the client | Unrecognised throws are logged server side and flattened to `unexpected` |
+| Known-vulnerable dependencies do not merge | `pnpm check:audit` is on the `check:` line and fails a pull request on a high or critical advisory. The moderates that remain, and why, are in [stack.md](./architecture/stack.md#known-advisories); they are documented, never suppressed with overrides |
 
 ## Demo login
 
