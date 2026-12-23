@@ -54,9 +54,9 @@ the random session codename:
   release workflow: merge `preprod` into `main`, tag, create a Release.
 - **`.harness-feature`**: line 1 is the slug. Optional line 2, `preview: yes`
   or `preview: no` (default `no`), says whether a deploy variant provisions a
-  preview environment: `/feature` writes `yes` for an L change and for a run
-  whose exit is `/review`; `/review` flips a `no` to `yes`. Removed before
-  the merge by `claude-to-preprod.yml`; unlike the others it stays tracked.
+  feature environment (to a person: that name, never "preview"). `/feature` writes
+  `yes` for an L change or a `/review` exit; `/review` flips a `no` to `yes`.
+  Removed before the merge by `claude-to-preprod.yml`; unlike the others it stays tracked.
 
 ### `.harness-version` configuration
 
@@ -396,7 +396,7 @@ Environment limits, not fixable by a grant; name them rather than retry:
 
 Seven flow skills (`continue`, `feature`, `getting-started`, `hotfix`,
 `release`, `review`, `status`) carry a Railway override whose delta is limited
-to preview-URL and environment mentions (`feature`: phase 0's preview marker
+to Railway environment and URL mentions (`feature`: phase 0's environment marker
 and phase 5's URL report). Any other difference is a bug; report it upstream.
 
 ## How an upgrade decides what to change
@@ -474,7 +474,7 @@ One tree ships; `/setup` chooses the variant and records it in
 | Variant | What you get |
 |---------|--------------|
 | **`harness-plain`** *(this project)* | Feature branches + auto-merge, no deploy target |
-| `harness-railway` | + Railway preview environments per feature with isolated PostgreSQL and S3-compatible bucket |
+| `harness-railway` | + a Railway feature environment per feature branch, with isolated PostgreSQL and S3-compatible bucket |
 
 Switching variants after setup is not an automated migration: re-scaffold
 from the template and port your application code over.

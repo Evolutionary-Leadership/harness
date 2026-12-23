@@ -147,15 +147,15 @@ exactly when a colleague may `/continue` this feature to address comments.
 
 ### 6. Commit and push
 
-On Railway, the preview environment is what reviewers test, and previews are
-opt-in per feature: when line 2 of `.harness-feature` is `preview: no` or
-absent, flip it first with a naming-style commit, so the push below
-provisions the preview:
+On Railway, the feature environment is what reviewers test, and feature
+environments are opt-in per feature: when line 2 of `.harness-feature` is
+`preview: no` or absent, flip it first with a naming-style commit, so the push
+below provisions the feature environment:
 
     bash .claude/scripts/set-feature-name.sh --no-push "$FEATURE_NAME" --preview=yes
 
-The preview then lives until `feature-merge-cleanup.yml` tears it down after
-the merge.
+The feature environment then lives until `feature-merge-cleanup.yml` tears it
+down after the merge.
 
     git add .pr-description.md .harness/feature-context/
     git commit -m "chore: submit for review"

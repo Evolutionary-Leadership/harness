@@ -4,7 +4,7 @@
 # otherwise fall back to the random session codename. Keeps the shell consumers
 # in agreement with the GitHub workflows.
 # Only line 1 of .harness-feature is the slug. Line 2, when present, is the
-# preview marker (`preview: yes|no`) that only feature-branch-railway.yml
+# environment marker (`preview: yes|no`) that only feature-branch-railway.yml
 # reads; this resolver and every other reader take `head -n1`.
 # .harness-feature is read at the project root (project-root.sh), so a hook
 # running from a subfolder still finds it.

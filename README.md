@@ -45,7 +45,7 @@ ones that apply to your answers so far. Roughly, in order:
 - **Deploy to Railway, or code only?** Yes activates the Railway
   machinery: one-time provisioning of a production and a preprod
   environment (app service, Postgres, object-storage bucket), plus an
-  isolated preview environment for each feature that opts in. No gives
+  isolated feature environment for each feature that opts in. No gives
   you the code-only variant: the same branch-and-release flow with no
   deploy target.
 - **Start from the technical foundation?** (Railway projects only.)
@@ -108,7 +108,7 @@ before it signs off.
 claude/<name>-<sessionId>   Claude Code works here
         |
         v   GitHub Actions, driven by the branch name alone
-feature/<name>              persistent feature branch (+ opt-in preview env on Railway)
+feature/<name>              persistent feature branch (+ opt-in feature env on Railway)
         |
         v   /to-preprod
 preprod                     PR auto-created and auto-merged on green checks

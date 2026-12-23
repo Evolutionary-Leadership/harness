@@ -229,7 +229,7 @@ row beside a timestamp rather than in prose.
     the full check passed
     waiting at the phase 3 gate: 6 tickets to approve
     gate answered: build
-    stood down: the preview deploy is red and only its owner can clear it
+    stood down: the feature environment's deploy is red and only its owner can clear it
 
 **A report can never stop a session**, the same as a ring. It exits 0 on every
 runtime path, prints nothing at all when no cockpit is configured, and one

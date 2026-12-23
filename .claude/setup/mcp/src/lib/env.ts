@@ -59,7 +59,7 @@ const envSchema = z.object({
   // Injected by Railway. Never set these by hand.
   /** The environment's own public hostname, without a scheme. */
   RAILWAY_PUBLIC_DOMAIN: z.string().optional(),
-  /** "production", "preprod", or the feature branch environment's name. */
+  /** "production", "preprod", or the feature environment's name. */
   RAILWAY_ENVIRONMENT_NAME: z.string().optional(),
 });
 
@@ -187,7 +187,7 @@ export function getLogLevel(): string {
 
 /**
  * A clearly fictional account. Hardcoded so a reviewer can click one button on
- * a preview environment without anyone storing credentials anywhere.
+ * a feature environment without anyone storing credentials anywhere.
  */
 const DEMO_FALLBACK_EMAIL = "ada.demo@example.invalid";
 const DEMO_FALLBACK_PASSWORD = "demo-notes-please-change";

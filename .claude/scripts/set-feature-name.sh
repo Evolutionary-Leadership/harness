@@ -7,15 +7,15 @@
 # --no-push commits without pushing, so the next push carries the name. It is
 # how a session restores a name it lost after /to-preprod opened its PR: a
 # push of its own would be a naming push, which on Railway provisions the
-# preview environment the merge path has just torn down, while the recovery
+# feature environment the merge path has just torn down, while the recovery
 # push that follows it is one provisioning skips.
 #
 # --preview=yes|no (default no) is line 2 of .harness-feature, `preview: yes`
-# or `preview: no`. Previews are opt-in: the railway variant's provisioning
-# workflow reads that line at the pushed commit and exits before forking an
-# environment unless it says yes. /feature phase 0 passes yes for an L change
-# and for a run bound for /review; /review flips a no to yes with a naming
-# commit of its own. Every other reader of the file takes line 1 only.
+# or `preview: no`. Feature environments are opt-in: the railway variant's
+# provisioning workflow reads that line at the pushed commit and exits before
+# forking an environment unless it says yes. /feature phase 0 passes yes for an
+# L change and for a run bound for /review; /review flips a no to yes with a
+# naming commit of its own. Every other reader of the file takes line 1 only.
 set -euo pipefail
 NO_PUSH=false
 PREVIEW=no
@@ -88,7 +88,7 @@ fi
 if [ -f .harness-feature ] &&
   [ "$(head -n1 .harness-feature | tr -d '[:space:]')" = "$SLUG" ] &&
   [ "$CURRENT_PREVIEW" = "$PREVIEW" ]; then
-  echo "Feature name already set to: $SLUG (preview: $PREVIEW)"
+  echo "Feature name already set to: $SLUG (feature environment: $PREVIEW)"
   exit 0
 fi
 # Commit as whoever this session already is, and never write an identity.
@@ -111,11 +111,11 @@ git add .harness-feature
 # bash 3.2 macOS still ships.
 git ${IDENTITY[@]+"${IDENTITY[@]}"} commit -q -m "chore: set feature name ($SLUG)"
 if [ "$NO_PUSH" = true ]; then
-  echo "Feature name set: $SLUG (preview: $PREVIEW; committed, not pushed: the next push carries it)"
+  echo "Feature name set: $SLUG (feature environment: $PREVIEW; committed, not pushed: the next push carries it)"
   exit 0
 fi
 if git push -u origin "$BRANCH" 2>&1; then
-  echo "Feature name set: $SLUG  ->  feature/$SLUG (preview: $PREVIEW)"
+  echo "Feature name set: $SLUG  ->  feature/$SLUG (feature environment: $PREVIEW)"
 else
   (
     for delay in 2 4 8; do
@@ -124,5 +124,5 @@ else
     done
   ) &>/dev/null &
   disown 2>/dev/null || true
-  echo "Feature name set: $SLUG (preview: $PREVIEW; push retrying in background)"
+  echo "Feature name set: $SLUG (feature environment: $PREVIEW; push retrying in background)"
 fi

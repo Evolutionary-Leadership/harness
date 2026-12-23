@@ -1,6 +1,6 @@
 ---
 name: status
-description: Show team dashboard. Active features, pending PRs, preview URLs, unreleased changes, and production status.
+description: Show team dashboard. Active features, pending PRs, feature environment URLs, unreleased changes, and production status.
 allowed-tools: Bash(git *), Bash(gh *), Read, Glob, Grep
 ---
 
@@ -23,11 +23,11 @@ Run these commands and collect the output:
 
     git branch -r | grep 'origin/feature/' | sed 's|origin/||'
 
-For each feature branch, check for an open PR and Railway preview URL:
+For each feature branch, check for an open PR and feature environment URL:
 
     gh pr list --base preprod --state open --json number,title,headRefName,reviews,statusCheckRollup --jq '.[]'
 
-    # Get Railway preview URL for each feature branch
+    # Get feature environment URL for each feature branch
     for branch in $(git branch -r | grep 'origin/feature/' | sed 's|origin/||'); do
       URL=$(git show "origin/$branch:.railway-url" 2>/dev/null || echo "")
       if [ -n "$URL" ]; then
@@ -57,9 +57,9 @@ Present the data as a concise, scannable dashboard:
 
     Active features:
       feature/dark-mode        PR #45 (open, 2 approvals, checks passing)
-                               Preview: https://feature-dark-mode-production.up.railway.app
+                               Feature environment: https://feature-dark-mode-production.up.railway.app
       feature/api-caching      in progress (no PR yet)
-                               Preview: https://feature-api-caching-production.up.railway.app
+                               Feature environment: https://feature-api-caching-production.up.railway.app
 
     Pending review:
       PR #45: Add dark mode toggle (feature/dark-mode -> preprod)
@@ -80,4 +80,5 @@ If anything needs attention, call it out:
 - PRs with no reviewers assigned
 - Feature branches with no activity for 7+ days
 - Large number of unreleased changes on preprod (suggest a release)
-- Feature branches without a Railway preview URL (environment may still be provisioning)
+- Feature branches without a feature environment URL (environment may still be
+  provisioning)

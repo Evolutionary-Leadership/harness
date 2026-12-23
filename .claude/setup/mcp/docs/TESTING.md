@@ -142,7 +142,7 @@ curl -sS --max-time 5 http://localhost:3210/login
 ```
 
 When that hangs, the environment is the problem, not the code: run the tier
-elsewhere (locally, or against a deployed preview).
+elsewhere (locally, or against a deployed feature environment).
 
 ## What runs where
 

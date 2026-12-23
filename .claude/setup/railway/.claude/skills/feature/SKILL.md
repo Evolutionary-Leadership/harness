@@ -5,7 +5,7 @@ argument-hint: "<description of what to build, or #<idea-issue-number>> [--quick
 ---
 
 <!-- Overlay rule: base and the railway override differ ONLY in phase 0's naming push and
-phase 5's preview-URL steps. See .claude/HARNESS.md. -->
+phase 5's feature-environment steps. See .claude/HARNESS.md. -->
 
 # Feature
 
@@ -204,9 +204,9 @@ Derive a kebab-case slug from the description, prefixed with the lowercase key
 (`mypr-1-fix-login-seed`), so every branch and environment starts with it. Run `bash
 .claude/scripts/set-feature-name.sh --no-push <slug> --preview=<yes|no>`: `yes` only for L
 or when `/review` is the known exit, `no` otherwise (an S or M bound for `/to-preprod` gets
-no preview; `/review` flips a `no` itself). It writes `.harness-feature` and commits;
+no feature environment; `/review` flips a `no` itself). It writes `.harness-feature` and commits;
 checkpoint 1's push below carries the name, creates `feature/<slug>` and, on `yes`,
-provisions a Railway preview environment under that name. It is idempotent. Do this in phase
+provisions a Railway feature environment under that name. It is idempotent. Do this in phase
 0 even though no code exists yet, so provisioning runs in the background while you grill.
 Then:
 
@@ -228,7 +228,7 @@ says how the cockpit reads the key moving back.
 
 `git fetch origin "$FEATURE_BRANCH" 2>/dev/null && git merge "origin/$FEATURE_BRANCH"
 --no-edit`, resolving conflicts with `/to-preprod`'s "Resolving conflicts" discipline rather
-than aborting. On a `preview: yes` branch, show the Railway preview URL if one is already
+than aborting. On a `preview: yes` branch, show the URL of the feature environment if one is already
 published (`git show "origin/$FEATURE_BRANCH:.railway-url" 2>/dev/null || echo "URL not yet
 available"`). Read `.harness/feature-context/$FEATURE_NAME.md` if the merge brought it in;
 else create it now with `## Change` (title, description, why) and `## Size` (`<S|M|L>.
@@ -387,11 +387,11 @@ session nobody answers takes the furthest exit the grant allows ("Know which exi
 report the feature complete with work unmerged on a `claude/` branch. Autopilot ends here:
 it advances gates, never picks exits. Connected: see `CONNECTED.md`, "The preprod gate".
 
-### The Railway preview at the exit
+### The feature environment at the exit
 
-The exit decides what happens to the preview, and no session waits on a deploy: the
-`Verify Railway deploy` workflow checks every preview after its provisioning run, `preprod`
-after every merge and production after every release, and sets a `deploy/preview`,
+The exit decides what happens to the feature environment, and no session waits on a deploy: the
+`Verify Railway deploy` workflow checks every feature environment after its provisioning run,
+`preprod` after every merge and production after every release, and sets a `deploy/preview`,
 `deploy/preprod` or `deploy/production` status on the commit that should be serving. On
 `/to-preprod` or `/release`, print the URL if `.railway-url` exists on
 `origin/$FEATURE_BRANCH` (`git show "origin/$FEATURE_BRANCH:.railway-url" 2>/dev/null`) and
@@ -407,7 +407,7 @@ user asks to wait, run the check in the session:
 and report its verdict: `deploy-verified:` (live, name the short sha); `deploy-equivalent:`
 (current, and no deploy was due: this session changed no path Railway watches; never say
 "verified" alone); `deploy-pending:` (still rolling; re-running re-checks). On the `/review`
-path the preview lives until `feature-merge-cleanup.yml` tears it down after the merge.
+path the feature environment lives until `feature-merge-cleanup.yml` tears it down after the merge.
 
 ## Standing down
 

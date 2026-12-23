@@ -100,12 +100,12 @@ it as the PR title. Otherwise, generate a concise title from the changes.
 
 **Important:** Include `review: true` in the frontmatter to prevent auto-merge.
 
-Also include the Railway preview URL in the PR body so reviewers can test
-(using `$FEATURE_BRANCH` resolved in step 1). It exists only once the
-preview has provisioned; on a branch that opts in at step 6, say in the
-body that the URL follows on the workflow run:
+Also include the URL of the feature environment in the PR body so reviewers can
+test (using `$FEATURE_BRANCH` resolved in step 1). It exists only once the
+feature environment has provisioned; on a branch that opts in at step 6, say in
+the body that the URL follows on the workflow run:
 
-    PREVIEW_URL=$(git show "origin/$FEATURE_BRANCH:.railway-url" 2>/dev/null || echo "")
+    FEATURE_URL=$(git show "origin/$FEATURE_BRANCH:.railway-url" 2>/dev/null || echo "")
 
 Optionally read the `reviewers:` field from `.harness-version` and include it.
 The `Why:` line and the key come from the work item the feature context names.
@@ -123,7 +123,7 @@ Format:
     ## Summary
     - 3-5 bullet points explaining what changed and why
 
-    **Preview:** https://feature-dark-mode-production.up.railway.app
+    **Feature environment:** https://feature-dark-mode-production.up.railway.app
 
     ## Spec
     - The change key and work item, `<KEY>: <title>` (#N), which /release
@@ -145,7 +145,7 @@ Format:
 
     ## How to test
     - Steps to verify the feature works correctly
-    - Include the Railway preview URL for live testing
+    - Include the URL of the feature environment for live testing
 
 ### 5. Update the feature context
 
@@ -157,15 +157,15 @@ exactly when a colleague may `/continue` this feature to address comments.
 
 ### 6. Commit and push
 
-On Railway, the preview environment is what reviewers test, and previews are
-opt-in per feature: when line 2 of `.harness-feature` is `preview: no` or
-absent, flip it first with a naming-style commit, so the push below
-provisions the preview:
+On Railway, the feature environment is what reviewers test, and feature
+environments are opt-in per feature: when line 2 of `.harness-feature` is
+`preview: no` or absent, flip it first with a naming-style commit, so the push
+below provisions the feature environment:
 
     bash .claude/scripts/set-feature-name.sh --no-push "$FEATURE_NAME" --preview=yes
 
-The preview then lives until `feature-merge-cleanup.yml` tears it down after
-the merge.
+The feature environment then lives until `feature-merge-cleanup.yml` tears it
+down after the merge.
 
     git add .pr-description.md .harness/feature-context/
     git commit -m "chore: submit for review"
@@ -178,7 +178,7 @@ Tell the user:
 - A PR has been created from `feature/<name>` to `preprod` for review
 - The PR will NOT be auto-merged; it requires human approval
 - If reviewers were configured, they have been assigned
-- The Railway preview environment stays active for reviewers to test, until
+- The Railway feature environment stays active for reviewers to test, until
   `feature-merge-cleanup.yml` tears it down after the merge
 - Share the PR URL once the workflow creates it (it will appear in the
   GitHub Actions run)

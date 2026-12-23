@@ -4,7 +4,7 @@ This project was scaffolded from the
 [`evolutionary-leadership/harness`](https://github.com/evolutionary-leadership/harness)
 template repo, then configured by the one-shot `/setup` skill (variant:
 **harness-railway**). It added CI/CD infrastructure (feature branches,
-auto-merge, releases, Railway preview environments with PostgreSQL and
+auto-merge, releases, Railway feature environments with PostgreSQL and
 S3-compatible object storage), not application code, and is synced into the
 template repo at a tag per release, which is all an upgrade reads.
 
@@ -24,7 +24,7 @@ preprod                        ← PR auto-merged; the Railway env is cleaned up
 
 Pushing to a `claude/` branch triggers the Action that creates or updates
 the corresponding `feature/<name>` branch, named after the work rather than
-the random session codename; a preview environment, when one is provisioned,
+the random session codename; a feature environment, when one is provisioned,
 takes the same name (Railway has no clean environment rename), which is why
 the slug is set before the first push and never renamed later:
 
@@ -48,7 +48,7 @@ the slug is set before the first push and never renamed later:
 | The feature branch | `feature/<name>`, created by the first `claude/` push (slug commit or code); the Railway deployment trigger points here |
 | Provisioning | `feature-branch-railway.yml`, once, via `workflow_run` off the bridge workflow, only when `.harness-feature` says `preview: yes` |
 | Ongoing builds and deploys | The Railway dashboard, the feature's environment (Railway-native, not Actions) |
-| Preview URL | `.railway-url` on the `feature/` branch, or `bash .claude/scripts/get-railway-url.sh` |
+| Feature environment URL | `.railway-url` on the `feature/` branch, or `bash .claude/scripts/get-railway-url.sh` |
 | CI checks | On every `claude/**` code push and on the PR; the PR run is the gate. Never on the `feature/` branch itself, so a blank check status there is normal |
 | Current feature name | `bash .claude/scripts/resolve-feature-name.sh` |
 
@@ -62,11 +62,11 @@ the slug is set before the first push and never renamed later:
   release workflow: merge `preprod` into `main`, tag, create a Release.
 - **`.harness-feature`**: line 1 is the slug. Optional line 2, `preview: yes`
   or `preview: no` (default `no`), says whether a deploy variant provisions a
-  preview environment: `/feature` writes `yes` for an L change and for a run
-  whose exit is `/review`; `/review` flips a `no` to `yes`. Removed before
-  the merge by `claude-to-preprod.yml`; unlike the others it stays tracked.
+  feature environment (to a person: that name, never "preview"). `/feature` writes
+  `yes` for an L change or a `/review` exit; `/review` flips a `no` to `yes`.
+  Removed before the merge by `claude-to-preprod.yml`; unlike the others it stays tracked.
 - **`.railway-url`**: written by `feature-branch-railway.yml` to the feature
-  branch; the preview URL of this feature's environment.
+  branch; the URL of this feature's environment.
 
 ### `.harness-version` configuration
 
@@ -174,8 +174,8 @@ hook does one fetch or check and returns; a script waits. Start its command at
   stand-down block and the rule that skills are mandatory), with the
   flavour line: `/chat`, `/brainstorm` or `/feature`. It pushes nothing: naming guidance only
   (skipped while `/setup` is present); the feature branch is created on the
-  first push, ideally the slug commit. It also shows the Railway URL when
-  `.railway-url` exists.
+  first push, ideally the slug commit. It also shows the URL of the feature
+  environment when `.railway-url` exists.
 - **PostToolUse (git push)**: `.claude/hooks/post-push-railway-url.sh` does
   one fetch of `.railway-url` through `get-railway-url.sh` and prints it if
   present; it never waits. `bash .claude/scripts/get-railway-url.sh --wait`
@@ -196,11 +196,11 @@ hook does one fetch or check and returns; a script waits. Start its command at
 ### Railway environments
 
 `docs/architecture/railway-environments.md` owns the per-environment facts
-(database, bucket, application variables, seed data, the preview URL); read
-it before touching any of them. What every session must know:
+(database, bucket, application variables, seed data, the URL of the feature
+environment); read it before touching any of them. What every session must know:
 
-- **Previews are opt-in.** `feature-branch-railway.yml` provisions an
-  environment only when `.harness-feature` line 2 reads `preview: yes` (L
+- **Feature environments are opt-in.** `feature-branch-railway.yml` provisions
+  an environment only when `.harness-feature` line 2 reads `preview: yes` (L
   tier, or an exit of `/review`); on `no` or no line it exits before forking.
   A provisioned environment is duplicated from `preprod`: its own PostgreSQL
   (`DATABASE_URL` wired by Railway, never built by you), its own bucket
@@ -210,9 +210,9 @@ it before touching any of them. What every session must know:
   pending migrations, so use expand-and-contract for a breaking schema
   change. **Production is never seeded** (`SEED_DATA=false`; check
   `process.env.SEED_DATA === "false"` at the top of a seed script, not
-  `!== "true"`). **Preprod and every preview are publicly loginable**
-  (`SHOW_DEMO_LOGIN=true`, a seeded demo account, a public URL), so preprod
-  must never hold real data. `BETTER_AUTH_SECRET` is generated per
+  `!== "true"`). **Preprod and every feature environment are publicly
+  loginable** (`SHOW_DEMO_LOGIN=true`, a seeded demo account, a public URL), so
+  preprod must never hold real data. `BETTER_AUTH_SECRET` is generated per
   environment. Read these variables; never set them by hand.
 - **One-time provisioning is GitHub Actions; every later deploy is Railway.**
   `feature-branch-railway.yml` runs once per provisioned branch (triggered by
@@ -222,8 +222,8 @@ it before touching any of them. What every session must know:
   `.railway-url`. From then on Railway's own GitHub integration rebuilds on
   each commit, visible in the Railway dashboard and never as an Actions run.
   There is no deploy wait in the workflow; `verify-deploy.yml` checks each
-  deploy afterwards: a preview after its provisioning run, `preprod` after
-  every push to it, production after every push to `main`. It runs
+  deploy afterwards: a feature environment after its provisioning run, `preprod`
+  after every push to it, production after every push to `main`. It runs
   `verify-deploy.sh` and sets a `deploy/preview`, `deploy/preprod` or
   `deploy/production` commit status on the commit that should be serving.
   The status is information, never a merge gate.
@@ -236,11 +236,11 @@ it before touching any of them. What every session must know:
   workflow. `/review` keeps the environment and its URL until the merge, when
   `feature-merge-cleanup.yml` deletes it (`feature-branch-cleanup.yml` is
   the fallback for a branch deleted by hand).
-- **A variable for one preview only**: commit `.harness/env/<name>.env`
-  holding `KEY=value` literals (never a secret; keys the harness or Railway
-  own are refused by name). Provisioning sets them on the app service and
-  Railway redeploys; removing a key does not unset it. Stripped on the merge
-  path with `.railway-url`.
+- **A variable for one feature environment only**: commit
+  `.harness/env/<name>.env` holding `KEY=value` literals (never a secret; keys
+  the harness or Railway own are refused by name). Provisioning sets them on the
+  app service and Railway redeploys; removing a key does not unset it. Stripped
+  on the merge path with `.railway-url`.
 - **Region default: EU West (Amsterdam), every service, every environment.**
   App and Postgres are pinned through `SERVICE_REGION`
   (`europe-west4-drams3a`) by `harness-railway.yml` (production, preprod)
@@ -410,8 +410,8 @@ is the thing that would drift.
   sub-agents for an M or L change, one merged prompt for S, at the end of
   `/feature` phase 4.
 - **`/review` requests humans**: opens a non-auto-merged PR carrying the
-  `/code-review` findings, the spec link and the Railway preview URL (the
-  environment lives until the merge). Approved `/review` PRs land via
+  `/code-review` findings, the spec link and the URL of the feature environment
+  (the environment lives until the merge). Approved `/review` PRs land via
   `/to-preprod` (which reuses the open PR), never the GitHub merge button.
 
 `/feature` phase 5 asks which exit the user wants (`/review` suggested when
@@ -477,7 +477,7 @@ Environment limits, not fixable by a grant; name them rather than retry:
 
 Seven flow skills (`continue`, `feature`, `getting-started`, `hotfix`,
 `release`, `review`, `status`) carry a Railway override whose delta is limited
-to preview-URL and environment mentions (`feature`: phase 0's preview marker
+to Railway environment and URL mentions (`feature`: phase 0's environment marker
 and phase 5's URL report). Any other difference is a bug; report it upstream.
 
 ## How an upgrade decides what to change
@@ -581,7 +581,7 @@ One tree ships; `/setup` chooses the variant and records it in
 | Variant | What you get |
 |---------|--------------|
 | `harness-plain` | Feature branches + auto-merge, no deploy target |
-| **`harness-railway`** *(this project)* | + Railway preview environments per feature with isolated PostgreSQL and S3-compatible bucket |
+| **`harness-railway`** *(this project)* | + a Railway feature environment per feature branch, with isolated PostgreSQL and S3-compatible bucket |
 
 Switching variants after setup is not an automated migration: re-scaffold
 from the template and port your application code over.

@@ -24,4 +24,4 @@ Rules:
 
 | Old term | Use instead | Retired |
 |---|---|---|
-| _(none yet)_ | | |
+| "Preview environment", "preview" | "Feature environment" (Dutch: "feature omgeving"): the environment of one feature branch, beside production and preprod. A few names that scripts read keep the old spelling: the flag `--preview=`, the `preview:` line of `.harness-feature`, the status `deploy/preview` | 2026-12-23 |

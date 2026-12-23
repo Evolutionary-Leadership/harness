@@ -282,12 +282,12 @@ recovery below ends the same way: record what the recovery was in the body of `.
     git push -u origin "$BRANCH"
 
 The message is part of the contract: on Railway it keeps the recovery push from provisioning a
-preview environment again. The workflow reuses the open PR and strips the signal files again.
+feature environment again. The workflow reuses the open PR and strips the signal files again.
 
 | Failure | Recovery |
 |---|---|
 | **PR opened but did not merge: it conflicts with `preprod`** (`preprod` moved after the signal push) | Recover here, on this `claude/` branch: `git fetch origin preprod && git merge origin/preprod`, resolve with the discipline in step 2, run the checks, re-trigger as above. **Never merge `origin/feature/<name>` into this branch to recover**: the workflow stripped the signal files from it when it opened the PR, and the merge carries the deletion across, `.harness-feature` included (step 1 restores the name) |
-| **"The PR head cannot produce a CI check"** (a bot-pushed head, often the Railway URL publish landing on top of the strip) | Re-trigger as above: the run re-strips the signal files as a PAT push, which starts a real check, and merges on its green. Pushing the head again by any other route starts a check and nothing that merges |
+| **"The PR head cannot produce a CI check"** (a bot-pushed head, often the publish of the feature environment URL landing on top of the strip) | Re-trigger as above: the run re-strips the signal files as a PAT push, which starts a real check, and merges on its green. Pushing the head again by any other route starts a check and nothing that merges |
 | **Workflow run failed mid-step** (e.g. a transient git push race) | Re-trigger as above. If the remote `claude/` branch was already deleted, the push creates a fresh branch and restarts the chain; the workflow is idempotent, so re-runs duplicate nothing |
 | **A push already created a stray `feature/<codename>` branch** (and, on Railway, an environment) | A session cannot delete it: the git proxy refuses every branch but its own. Dispatch `feature-branch-remove.yml` with `mcp__github__actions_run_trigger` (method `run_workflow`, ref `preprod`, inputs `{"branch": "feature/<codename>"}`). It refuses a branch with an open PR or a touched-set record, so close such a PR first |
 | **PR did not open at all** (the workflow errored before PR creation) | Read the failed step's logs. Most common cause: a missing or empty `PAT_TOKEN` secret, reported by an `::error::PAT_TOKEN is missing or empty...` annotation pointing at Settings → Secrets and variables → Actions; the PAT needs `repo` and `workflow` scopes (or fine-grained: Contents r/w, Pull requests r/w, Workflows r/w). Another cause: branch protection on `preprod` requiring explicit reviewers. Add what is missing, then re-trigger as above: the branch was left stripped with no PR, and the recovery push re-adds the signal so the next run strips and opens again |

@@ -33,12 +33,12 @@ if [[ "$BRANCH" == claude/* ]]; then
       echo "Warning: Could not auto-merge $FEATURE_BRANCH. You may need to merge manually."
     fi
 
-    # Show Railway preview URL if environment already exists
+    # Show feature environment URL if environment already exists
     RAILWAY_URL=$(git show "origin/$FEATURE_BRANCH:.railway-url" 2>/dev/null || echo "")
     if [[ -n "$RAILWAY_URL" ]]; then
       echo ""
       echo "=========================================="
-      echo "  Railway preview: $RAILWAY_URL"
+      echo "  Feature environment: $RAILWAY_URL"
       echo "=========================================="
     fi
   else

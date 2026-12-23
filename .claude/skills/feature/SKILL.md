@@ -5,7 +5,7 @@ argument-hint: "<description of what to build, or #<idea-issue-number>> [--quick
 ---
 
 <!-- Overlay rule: base and the railway override differ ONLY in phase 0's naming push and
-phase 5's preview-URL steps. See .claude/HARNESS.md. -->
+phase 5's feature-environment steps. See .claude/HARNESS.md. -->
 
 # Feature
 

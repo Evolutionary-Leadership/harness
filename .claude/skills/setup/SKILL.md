@@ -18,7 +18,7 @@ The variants:
 
 | Variant | What it means |
 |---|---|
-| `harness-railway` | Web app on Railway: one-time provisioning of production and preprod (app service, Postgres, object-storage bucket), plus an isolated preview environment for each feature that opts in (previews are opt-in per feature, never automatic) |
+| `harness-railway` | Web app on Railway: one-time provisioning of production and preprod (app service, Postgres, object-storage bucket), plus an isolated feature environment for each feature that opts in (opt-in per feature, never automatic) |
 | `harness-plain` | Code-only: the full branch-and-release flow, no deploy target |
 
 The Railway machinery ships quarantined under `.claude/setup/railway/`,
@@ -514,7 +514,7 @@ Shared core, for everyone:
     replacing that line with `change-prefix: <PREFIX>`.
 - The production and preprod URLs, when railway = yes, and whether the
   liveness check confirmed production serving (`liveness: live`). Say in
-  one line that feature previews are opt-in per feature: `/feature`
+  one line that feature environments are opt-in per feature: `/feature`
   provisions one for a large change or a run bound for `/review`, and
   `/review` opts in when it opens the PR; smaller changes ship through
   preprod alone, with no environment forked for them.
@@ -539,7 +539,7 @@ Shared core, for everyone:
   production, `true` on preprod), and `SHOW_DEMO_LOGIN` (`true` on
   preprod, never on production). Name the variables, never their
   values; the secrets are masked in the workflow and this session never
-  sees them. Mention that preprod and every feature preview therefore
+  sees them. Mention that preprod and every feature environment therefore
   offer a publicly reachable one-click demo login, so preprod must hold
   no real data.
 

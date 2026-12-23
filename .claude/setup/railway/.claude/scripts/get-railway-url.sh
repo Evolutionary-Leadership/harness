@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Fetch the Railway preview URL committed to the matching feature
+# Fetch the URL of the feature environment committed to the matching feature
 # branch by feature-branch-railway.yml.
 #
 # Usage:
@@ -13,8 +13,8 @@ set -euo pipefail
 # fetched branch, say so on stderr if it does not, and return. That is
 # the shape the post-push hook needs, because a hook never sleeps: it
 # runs inside the session's tool call and every second it waits is a
-# second the session is blocked for a preview nobody may open. Polling
-# is a thing the session does on purpose, with --wait, which keeps the
+# second the session is blocked for a feature environment nobody may open.
+# Polling is a thing the session does on purpose, with --wait, which keeps the
 # 80-second ladder for the explicit call on the /review path.
 #
 # Output:
@@ -57,7 +57,7 @@ if [[ -n "$URL" ]]; then
 fi
 
 if [[ "$WAIT" != true ]]; then
-  echo "Railway preview URL not yet available on $FEATURE_BRANCH." >&2
+  echo "Feature environment URL not yet available on $FEATURE_BRANCH." >&2
   echo "The GitHub Action may still be provisioning. Re-run this script later, or poll:" >&2
   echo "  bash .claude/scripts/get-railway-url.sh --wait" >&2
   exit 0
@@ -65,7 +65,7 @@ fi
 
 # --wait only: the sleep ladder. 80 seconds in total, which covers the
 # environmentCreate fork plus the URL publish on a normal run.
-echo "Waiting for Railway preview URL on $FEATURE_BRANCH..." >&2
+echo "Waiting for the feature environment URL on $FEATURE_BRANCH..." >&2
 WAITS=(5 5 10 10 15 15 20)
 for SLEEP_FOR in "${WAITS[@]}"; do
   sleep "$SLEEP_FOR"
@@ -77,7 +77,7 @@ for SLEEP_FOR in "${WAITS[@]}"; do
 done
 
 echo "" >&2
-echo "Railway preview URL not yet available on $FEATURE_BRANCH." >&2
+echo "Feature environment URL not yet available on $FEATURE_BRANCH." >&2
 echo "The GitHub Action may still be provisioning. Re-run this script later:" >&2
 echo "  bash .claude/scripts/get-railway-url.sh --wait" >&2
 exit 0

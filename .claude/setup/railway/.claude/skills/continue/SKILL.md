@@ -1,6 +1,6 @@
 ---
 name: continue
-description: Resume work on an in-progress feature branch. Lists active features with their feature context and preview URLs, lets you pick one, and lands you mid-flow with the reasoning intact.
+description: Resume work on an in-progress feature branch. Lists active features with their feature context and feature environment URLs, lets you pick one, and lands you mid-flow with the reasoning intact.
 argument-hint: "[optional: feature name to continue]"
 allowed-tools: Bash(git *), Bash(gh *), Read, Edit, Glob, Grep
 ---
@@ -26,7 +26,7 @@ For each branch, show the git summary:
       echo "$branch"
       git log "origin/$branch" -1 --format="  Last commit: %s (%cr)"
       URL=$(git show "origin/$branch:.railway-url" 2>/dev/null || echo "")
-      [ -n "$URL" ] && echo "  Preview: $URL"
+      [ -n "$URL" ] && echo "  Feature environment: $URL"
     done
 
     gh pr list --base preprod --state open --json number,title,headRefName --jq '.[] | "  PR #\(.number): \(.title) (\(.headRefName))"'
@@ -129,5 +129,5 @@ Tell the user:
 - You are now on a working branch for this feature
 - The size, the position you derived and why, and the recorded next step
 - The decisions already settled (so nobody re-litigates them by accident)
-- The Railway preview URL, if one is published
+- The URL of the feature environment, if one is published
 - Then confirm the next step before doing it

@@ -112,7 +112,8 @@ for p in patterns:
   [[ ${#patterns[@]} -gt 0 ]] || return 1
 
   # A commit git cannot resolve cannot be diffed. Try one fetch (the feature
-  # branch too, since its merge commit is what a preview serves), then give up.
+  # branch too, since its merge commit is what a feature environment serves),
+  # then give up.
   local sha
   for sha in "$got" "$want"; do
     if ! git cat-file -e "$sha^{commit}" 2>/dev/null; then

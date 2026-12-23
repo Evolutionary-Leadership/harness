@@ -25,7 +25,7 @@ Auth, TanStack Query with a fully optimistic UI. Product vision and behaviour li
 | Schema, migrations, seeding, postgres-js traps | [`docs/architecture/data-model.md`](docs/architecture/data-model.md) |
 | Environment variables, deploy chain, Next config | [`docs/architecture/configuration.md`](docs/architecture/configuration.md) |
 | Versions, pins below latest, known advisories | [`docs/architecture/stack.md`](docs/architecture/stack.md) |
-| Preview URLs, per-environment Postgres | [`docs/architecture/railway-environments.md`](docs/architecture/railway-environments.md) |
+| Feature environment URLs, per-environment Postgres | [`docs/architecture/railway-environments.md`](docs/architecture/railway-environments.md) |
 | Agents calling this app, MCP tools, OAuth | [`docs/architecture/mcp-server.md`](docs/architecture/mcp-server.md) |
 | Auth, sessions, ownership, input trust, limits | [`docs/SECURITY.md`](docs/SECURITY.md) |
 | Where a new test goes, which tier runs where | [`docs/TESTING.md`](docs/TESTING.md) |
@@ -134,6 +134,7 @@ to migrate from scratch, because every feature environment starts empty.
 
 ## Writing rules
 
+- A feature branch's environment is a "feature environment", never "preview"
 - **Never use em dashes (U+2014).** Use commas, colons, semicolons, or parentheses.
   A PreToolUse hook blocks any write containing one. If a generator emits them,
   disable the generator rather than fighting the hook
@@ -160,7 +161,8 @@ the full skill catalog. Every issue-tracker operation goes through the contract 
 The flow: push to the `claude/` branch, which a GitHub Action merges into
 `feature/<name>`; `/to-preprod` opens an auto-merged PR to `preprod`; `/review` opens one
 that waits for humans; `/release` ships `preprod` to `main`. After a final push, report
-the preview URL with `bash .claude/scripts/get-railway-url.sh`, then confirm
-the deploy is serving that push with `bash .claude/scripts/verify-deploy.sh`
-(say first that the session stays open to watch the deploy and will report
-here when the changes are live).
+the URL of the feature environment with
+`bash .claude/scripts/get-railway-url.sh`, then confirm the deploy is serving
+that push with `bash .claude/scripts/verify-deploy.sh` (say first that the
+session stays open to watch the deploy and will report here when the changes are
+live).

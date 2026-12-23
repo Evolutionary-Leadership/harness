@@ -35,8 +35,8 @@ jobs:
     #    environment (claude-to-preprod.yml gates the teardown on the review
     #    flag), so it still wants provisioning and healing to run.
     #
-    #    A third skip is not a subject but a marker: previews are opt-in, and
-    #    line 2 of .harness-feature at the pushed commit must read
+    #    A third skip is not a subject but a marker: feature environments are
+    #    opt-in, and line 2 of .harness-feature at the pushed commit must read
     #    `preview: yes` (set-feature-name.sh --preview=yes writes it; /review
     #    flips it) or the job exits after the extract step, before the fork.
     #    It cannot live in this guard, which sees only the event payload.
@@ -96,9 +96,9 @@ jobs:
           if printf '%s' "$SLUG" | grep -Eq '^[a-z0-9][a-z0-9-]{0,40}$' && [ "$SLUG" != preprod ] && [ "$SLUG" != dev ] && [ "$SLUG" != main ]; then FEATURE_NAME="$SLUG"; else FEATURE_NAME="$CODENAME"; fi
           echo "name=$FEATURE_NAME" >> "$GITHUB_OUTPUT"
           echo "branch=feature/$FEATURE_NAME" >> "$GITHUB_OUTPUT"
-          # Previews are opt-in. Line 2 of the same file at the pushed commit
-          # is the marker (`preview: yes|no`, written by set-feature-name.sh
-          # --preview=); only an exact `preview: yes` provisions. A one-line
+          # Feature environments are opt-in. Line 2 of the same file at the
+          # pushed commit is the marker (`preview: yes|no`, written by
+          # set-feature-name.sh --preview=); only an exact `preview: yes` provisions. A one-line
           # file, a `no`, or no file at all (the codename fallback above) all
           # mean no environment, and every step below is gated on it.
           PREVIEW=no
@@ -107,10 +107,10 @@ jobs:
           fi
           echo "preview=$PREVIEW" >> "$GITHUB_OUTPUT"
 
-      - name: Skip provisioning unless the feature opted in to a preview
+      - name: Skip provisioning unless the feature opted in to a feature environment
         if: steps.feature.outputs.preview != 'yes'
         run: |
-          echo "::notice::No Railway preview for ${{ steps.feature.outputs.branch }}: .harness-feature at the pushed commit does not read 'preview: yes' on line 2. Nothing is forked; 'bash .claude/scripts/set-feature-name.sh --preview=yes ${{ steps.feature.outputs.name }}' or /review opts in."
+          echo "::notice::No feature environment for ${{ steps.feature.outputs.branch }}: .harness-feature at the pushed commit does not read 'preview: yes' on line 2. Nothing is forked; 'bash .claude/scripts/set-feature-name.sh --preview=yes ${{ steps.feature.outputs.name }}' or /review opts in."
 
       - name: Check if Railway environment already exists
         if: steps.feature.outputs.preview == 'yes' && env.RAILWAY_ACCOUNT_TOKEN != '' && env.RAILWAY_PROJECT_ID != ''
@@ -260,8 +260,8 @@ jobs:
             # environment WAS created server-side (with preprod's deployment
             # trigger still pointing at preprod). Exiting 0 here would skip
             # the trigger update, region pin, and variable wiring, and
-            # the preview would silently serve preprod code. Poll for the
-            # environment by name and continue provisioning once found.
+            # the feature environment would silently serve preprod code. Poll
+            # for the environment by name and continue provisioning once found.
             echo "environmentCreate returned no id; polling for environment '$FEATURE_NAME'..."
             echo "$CREATE_RESPONSE" | jq . || true
             for i in 1 2 3 4 5 6; do
@@ -362,27 +362,28 @@ jobs:
               echo "Set bucket credentials on app service for feature environment"
             fi
 
-            # 3b-ii. Give this preview its own auth secret.
+            # 3b-ii. Give this feature environment its own auth secret.
             # environmentCreate copies preprod's variables as literals, so a fresh
-            # preview arrives holding preprod's BETTER_AUTH_SECRET. Replace it, so
-            # the "unique per environment" rule the foundation states is
-            # actually true, and a leaked preview key cannot forge preprod sessions.
+            # feature environment arrives holding preprod's BETTER_AUTH_SECRET.
+            # Replace it, so the "unique per environment" rule the foundation
+            # states is actually true, and a leaked feature environment key
+            # cannot forge preprod sessions.
             #
             # Gated on the key already being present. A project without the
             # standard technical foundation has no BETTER_AUTH_SECRET on preprod,
-            # so its previews have nothing to rotate and this does nothing.
-            # That presence check is why the /setup foundation marker never has
-            # to reach this workflow.
+            # so its feature environments have nothing to rotate and this does
+            # nothing. That presence check is why the /setup foundation marker
+            # never has to reach this workflow.
             #
             # This whole step runs only on the create path (see the step's
-            # `if:`), so a preview's secret is set once and later pushes to the
-            # same branch leave it alone. Rotating on every push would log a
-            # reviewer out mid review. Forge decision record 0007.
+            # `if:`), so a feature environment's secret is set once and later
+            # pushes to the same branch leave it alone. Rotating on every push
+            # would log a reviewer out mid review. Forge decision record 0007.
             # Unlike the bootstrap workflow's read, this one fails towards
-            # doing NOTHING: an unreadable response leaves the preview with
-            # preprod's inherited secret, which is degraded but harmless, whereas
-            # rotating on a bad read could disturb an environment we could not
-            # actually inspect.
+            # doing NOTHING: an unreadable response leaves the feature
+            # environment with preprod's inherited secret, which is degraded but
+            # harmless, whereas rotating on a bad read could disturb an
+            # environment we could not actually inspect.
             if env_has_var "$ENV_ID" "$APP_SERVICE_ID" BETTER_AUTH_SECRET; then
               gen_masked_secret FEATURE_AUTH_SECRET
               gql_post "$(jq -n \
@@ -607,8 +608,8 @@ jobs:
       - name: Apply this feature's own variables
         # Railway forks every feature environment from preprod, variables
         # included, and a session holds no Railway credential, so a value
-        # meant for one preview alone (an experiment behind a flag, an
-        # undocumented field to try) had no way in: the only choice was to
+        # meant for one feature environment alone (an experiment behind a flag,
+        # an undocumented field to try) had no way in: the only choice was to
         # hard-code it on a branch never meant to merge. A feature branch now
         # commits .harness/env/<name>.env, KEY=value literals, and this step
         # sets them on that feature's app service. Always runs when secrets
@@ -679,7 +680,7 @@ jobs:
           }
 
           if [ ! -f "$FILE" ]; then
-            echo "No $FILE on $FEATURE_BRANCH; this preview carries preprod's variables only."
+            echo "No $FILE on $FEATURE_BRANCH; this feature environment carries preprod's variables only."
             exit 0
           fi
           WANT=$(env_literals "$FILE")
@@ -756,7 +757,7 @@ jobs:
           # Keys only. Never the values.
           echo "Set $(echo "$CHANGED" | jq -r 'keys | join(", ")') on the app service of '$FEATURE_NAME' from $FILE; Railway redeploys it with them."
 
-      - name: Publish Railway preview URL to feature branch
+      - name: Publish feature environment URL to feature branch
         # Always runs when secrets are present, regardless of whether the
         # create step ran or was skipped (exists=true).
         #
@@ -865,8 +866,8 @@ jobs:
           # out reporting a CI failure that had not happened.
           #
           # /review keeps its environment (the teardown is gated on the review
-          # flag), so this never refuses a review preview its URL. The
-          # workflow-level skip on 'chore: trigger auto-merge to preprod'
+          # flag), so this never refuses an environment under review its URL.
+          # The workflow-level skip on 'chore: trigger auto-merge to preprod'
           # covers the push that ASKS for the merge; this covers a provisioning
           # run that was already in flight when the merge started, which the
           # subject-line guard cannot see. Forge decision record 0041.
@@ -918,7 +919,7 @@ jobs:
             git reset --hard "origin/$FEATURE_BRANCH" > /dev/null 2>&1 || { sleep "$attempt"; continue; }
             echo "$DEPLOY_URL" > .railway-url
             git add -f .railway-url
-            git commit -m "chore: add Railway preview URL" > /dev/null 2>&1 || true
+            git commit -m "chore: add feature environment URL" > /dev/null 2>&1 || true
             if git push origin "HEAD:$FEATURE_BRANCH"; then
               echo "Published $DEPLOY_URL"
               exit 0
@@ -928,11 +929,11 @@ jobs:
 
           echo "::warning::Could not push .railway-url after 5 attempts. Fetch it manually: git fetch origin $FEATURE_BRANCH && git show origin/$FEATURE_BRANCH:.railway-url"
 
-  # The deploy check for the preview this job provisioned. Called here, not
-  # chained by workflow_run, because a workflow_run-started run sees the
-  # default branch as its head; this job still has the session's branch and
+  # The deploy check for the feature environment this job provisioned. Called
+  # here, not chained by workflow_run, because a workflow_run-started run sees
+  # the default branch as its head; this job still has the session's branch and
   # commit in its own event. Skipped with the job it needs.
-  verify-preview:
+  verify-feature-environment:
     needs: provision-railway
     permissions:
       contents: read

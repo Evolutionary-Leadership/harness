@@ -16,9 +16,9 @@ contract; `.claude/harness-manifest.json` lists every harness-managed file
 
 The harness scaffolds a minimal Node + Express "it works" app (`server.js`,
 `package.json`, `.gitignore`) so the Railway pipeline has something to deploy
-on the first push; a preview shows the branch, environment and git SHA. These
-three files are **write-once**: `/harness-upgrade` never overwrites or
-recreates them. Build your real app by editing `server.js` (keep the
+on the first push; a feature environment shows the branch, environment and git
+SHA. These three files are **write-once**: `/harness-upgrade` never overwrites
+or recreates them. Build your real app by editing `server.js` (keep the
 `x-harness` response headers, which `verify-deploy.sh` reads), or delete all
 three and update `railway.json`'s `startCommand` and `watchPatterns` for
 another runtime.
@@ -45,7 +45,7 @@ retrieved on demand, not preloaded.
 | What a domain term means | `docs/GLOSSARY.md` |
 | Auth, secrets, limits, untrusted input | `docs/SECURITY.md` |
 | Where a new test goes, what CI skips | `docs/TESTING.md` |
-| The database, bucket, migrations, seed data, or preview URL | `docs/architecture/railway-environments.md` |
+| The database, bucket, migrations, seed data, or feature environment URL | `docs/architecture/railway-environments.md` |
 
 Rules that hold it together:
 
@@ -93,12 +93,12 @@ documenting it would restate what the code already says.
 
 For prose aimed at agent readers:
 - Lead with the invariant or the trap, not with narrative
-- Never restate what the code says
 - Name files and exports in backticks with every claim
 - Prefer short tables to paragraphs
 - Keep grep anchors stable (decision ids, glossary terms, headings).
   Renaming a heading breaks a future session's search
-- When a fact moves, leave no copy behind
+- Never restate what the code says; when a fact moves, leave no copy behind
+- A feature branch's environment is a "feature environment", never "preview"
 - Never use em dashes (U+2014): commas, colons, semicolons or parentheses
   instead. A PreToolUse hook blocks any write containing one (`Write`,
   `Edit`, a `Bash` command carrying a message or heredoc, the GitHub MCP
@@ -136,28 +136,28 @@ the branch by hand.
 ## Feature development workflow
 
 The full lifecycle from idea to merged feature is automated. A Railway
-preview environment is provisioned only when `.harness-feature` carries
+feature environment is provisioned only when `.harness-feature` carries
 `preview: yes` (an L change, or a run whose exit is `/review`); S and M
 changes going to `/to-preprod` get none.
 
 ### Railway environments
 
-Every environment (production, preprod, and each provisioned preview) has
-its own isolated PostgreSQL instance, S3-compatible bucket and app service.
-The mechanics live in
+Every environment (production, preprod, and each provisioned feature
+environment) has its own isolated PostgreSQL instance, S3-compatible bucket and
+app service. The mechanics live in
 [`docs/architecture/railway-environments.md`](docs/architecture/railway-environments.md);
 read it before touching the database, the bucket, migrations, seed data or
-the preview URL. In every session:
+the URL of the feature environment. In every session:
 
 - Read `DATABASE_URL` and the `AWS_*` bucket variables from the environment.
   Never build a connection string or hard-code a bucket name.
-- A preview's database starts **empty**; preprod and production only run
-  pending migrations. Use expand-and-contract for breaking schema changes.
+- A feature environment's database starts **empty**; preprod and production only
+  run pending migrations. Use expand-and-contract for breaking schema changes.
 - Production is never seeded: honour `SEED_DATA=false` at the top of any
   seed script. `BETTER_AUTH_SECRET`, `SEED_DATA` and `SHOW_DEMO_LOGIN` are
   set per environment at provision time; read them, never set them by hand.
-- **Preprod and every preview are publicly loginable** (a seeded demo
-  account, `SHOW_DEMO_LOGIN=true`, a public URL). Preprod must never hold
+- **Preprod and every feature environment are publicly loginable** (a seeded
+  demo account, `SHOW_DEMO_LOGIN=true`, a public URL). Preprod must never hold
   real data; production never gets that flag.
 - Hooks never wait: the post-push hook prints `.railway-url` if it exists.
   Every deploy is checked in Actions (`verify-deploy.yml`): a
@@ -204,7 +204,8 @@ by ticket, `/tdd` at agreed seams, then the full check and `/code-review`
 (one merged reviewer for S, two axes for M and L), with the docs-updater
 dispatched in the same turn on the scope `check-docs.mjs --diff` names.
 Phase 5 pushes and chooses the exit: `/to-preprod`, `/review` or `/release`;
-on `/review` it reports the preview URL and verifies the deploy first.
+on `/review` it reports the URL of the feature environment and verifies the
+deploy first.
 
 **Two ways to say "stop asking me".** In a grilling round, the standing
 option grants **grill autonomy**: take the recommended answer on every
@@ -249,7 +250,7 @@ neither reaches `preprod`.
 
 Use `/review` to create a PR without auto-merge. The PR stays open for
 team review, carrying the `/code-review` findings, the spec link and the
-Railway preview URL for live testing (the environment lives until the merge;
+feature environment URL for live testing (the environment lives until the merge;
 `/review` flips `preview:` to `yes` when it was `no`).
 Reviewers are assigned from `.harness-version` if configured. When the
 review is approved, land it with `/to-preprod` (it reuses the open PR);
@@ -333,7 +334,7 @@ Run `/getting-started` for orientation, or use these directly: `/feature`
 `/brainstorm` (stress-test an idea; tracker only), `/to-preprod` (merge to
 preprod), `/review` (PR for team review), `/code-review` (agent review of
 the diff), `/release` (ship preprod to production, or merge and ship in one
-go), `/hotfix`, `/rollback`, `/status` (with Railway preview URLs),
+go), `/hotfix`, `/rollback`, `/status` (with feature environment URLs),
 `/changelog`, `/deps`, `/continue`
 (resume a feature, context intact), `/document` (a decision record, a docs
 audit, or the one home for a fact), `/chat` (think without modifying the

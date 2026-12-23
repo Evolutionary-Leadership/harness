@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # PostToolUse hook: runs after `git push` on claude/ branches.
-# Shows the Railway preview URL when one has been published.
+# Shows the URL of the feature environment when one has been published.
 # Stdout from PostToolUse hooks is added to Claude's context.
 #
 # A hook never sleeps. This one makes exactly one fetch through
@@ -33,10 +33,10 @@ fi
 FEATURE_NAME=$(bash "$SCRIPT_DIR/../scripts/resolve-feature-name.sh" "$BRANCH")
 FEATURE_BRANCH="feature/$FEATURE_NAME"
 
-# Previews are opt-in: line 2 of .harness-feature reads `preview: yes` when
-# feature-branch-railway.yml is meant to provision one (set-feature-name.sh
-# --preview=yes writes it; /review flips it). Anything else means no
-# environment is coming, so a miss below is not worth a line of context.
+# Feature environments are opt-in: line 2 of .harness-feature reads
+# `preview: yes` when feature-branch-railway.yml is meant to provision one
+# (set-feature-name.sh --preview=yes writes it; /review flips it). Anything
+# else means no environment is coming, so a miss below is not worth a line of context.
 PREVIEW=no
 if [[ -f .harness-feature ]] &&
   [[ "$(sed -n 2p .harness-feature | tr -d '[:space:]')" == "preview:yes" ]]; then
@@ -52,14 +52,14 @@ if [[ -z "$URL" ]]; then
     exit 0
   fi
   echo ""
-  echo "Railway preview URL not yet available. The GitHub Action may still be provisioning."
+  echo "Feature environment URL not yet available. The GitHub Action may still be provisioning."
   echo "Re-query later with: bash .claude/scripts/get-railway-url.sh --wait"
   exit 0
 fi
 
 echo ""
 echo "=========================================="
-echo "  Railway preview: $URL"
-echo "  Railway redeploys the preview on every push to $FEATURE_BRANCH."
+echo "  Feature environment: $URL"
+echo "  Railway redeploys the feature environment on every push to $FEATURE_BRANCH."
 echo "=========================================="
 exit 0

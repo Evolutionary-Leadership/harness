@@ -95,7 +95,7 @@ its recheck and finding the reason gone.
 | postgres 3.4.9 | 4.1.0 | No peer block (`drizzle-orm` peers `postgres >=3`), but 4.0 (2026-10-29) is a rewrite with behaviour changes, and Drizzle 0.45 is not known to be tested against it | `npm view drizzle-orm peerDependencies.postgres`, then `npm view postgres repository.url` and read its 4.x release notes |
 | vitest 4.1.12 | 5.1.0 | No peer block; 5 changes defaults and needs its own migration | The migration guide on the site `npm view vitest homepage` names (Guide, Migration) |
 | dotenv 17.4.2 | 18.0.10 | 18 removes preloading and `.env.vault` | Search the scripts for `-r dotenv/config` before taking 18 |
-| pnpm 10.34.9 | 12.18.0 | 11 moves settings into `pnpm-workspace.yaml` wholesale; 12 is a Rust rewrite not yet confirmed on Railpack | `npm view pnpm@11 version`; then a Railpack build of a preview environment with `packageManager` raised |
+| pnpm 10.34.9 | 12.18.0 | 11 moves settings into `pnpm-workspace.yaml` wholesale; 12 is a Rust rewrite not yet confirmed on Railpack | `npm view pnpm@11 version`; then a Railpack build of a feature environment with `packageManager` raised |
 | Node 24, `@types/node` 24.19.2 | 26, 26.6.6 | The conservative LTS line, by owner decision; 26 is the newer Active LTS | `curl -s https://nodejs.org/dist/index.json`, the newest entry of each line and its `lts` field; moving is an owner decision |
 
 ## Known advisories

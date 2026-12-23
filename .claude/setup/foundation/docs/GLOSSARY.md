@@ -36,3 +36,9 @@ a term in the code is not here, either add it or rename the code to a term that 
 | **Expand and contract** | Ship the new schema shape, migrate, then remove the old, so no deploy needs both at once | `docs/architecture/data-model.md` |
 | **Feature environment** | An ephemeral Railway environment per feature branch, cloned from preprod, with its own Postgres | `docs/architecture/railway-environments.md` |
 | **Reference variable** | A Railway variable like `${{Postgres.DATABASE_URL}}` that RE-RESOLVES per environment, so it clones safely | `docs/architecture/configuration.md` |
+
+## Deprecated
+
+| Old term | Use instead | Retired |
+|---|---|---|
+| "Preview environment", "preview" | "Feature environment" (Dutch: "feature omgeving"): the environment of one feature branch, beside production and preprod. A few names that scripts read keep the old spelling: the flag `--preview=`, the `preview:` line of `.harness-feature`, the status `deploy/preview` | 2026-12-23 |

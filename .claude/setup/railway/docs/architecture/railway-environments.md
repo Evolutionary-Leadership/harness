@@ -24,21 +24,21 @@ environment, all isolated.
 - **Production is never seeded.** `SEED_DATA=false` is set on production by
   the harness setup workflow, and seed scripts must honour it.
 - **Non-production environments are publicly loginable.** Preprod and every
-  feature preview ship `SHOW_DEMO_LOGIN=true` and a seeded demo account,
+  feature environment ship `SHOW_DEMO_LOGIN=true` and a seeded demo account,
   and Railway domains are public and unauthenticated. Anyone with the URL
   can sign in. That is deliberate, so a reviewer needs no credentials, and
   it makes **preprod must never hold real data** a rule rather than a
   suggestion.
 - **Every environment has its own signing key.** `BETTER_AUTH_SECRET` is
-  generated per environment, so a leak in a preview cannot forge sessions
-  anywhere else.
+  generated per environment, so a leak in a feature environment cannot forge
+  sessions anywhere else.
 - **Buckets cannot be moved after creation.** A feature bucket inherits its
   region from the preprod bucket it forked. Region is a create-time decision.
-- **Preview-URL publishing is idempotent by content, and self-healing.**
-  The step republishes whenever `.railway-url` does not name the domain it
-  just resolved, so a branch that inherited a stale URL corrects itself; a
-  cancelled or half-provisioned run recovers on the next trigger for the
-  same branch. Do not hand-repair a Railway environment before
+- **Publishing the URL of a feature environment is idempotent by content, and
+  self-healing.** The step republishes whenever `.railway-url` does not name the
+  domain it just resolved, so a branch that inherited a stale URL corrects
+  itself; a cancelled or half-provisioned run recovers on the next trigger for
+  the same branch. Do not hand-repair a Railway environment before
   re-triggering.
 - **A merge to preprod does not provision.** `/to-preprod`'s push is skipped by
   the provisioning workflow, because that push is a teardown.
@@ -93,7 +93,7 @@ interact with the bucket. Railway uses virtual-hosted-style URLs, and most
 libraries handle this automatically when given the base endpoint.
 
 **Environment isolation:** Each environment's bucket is completely separate.
-Feature branch environments get their own bucket with isolated credentials,
+Feature environments get their own bucket with isolated credentials,
 so you won't accidentally touch production data.
 
 **Region:** Every service in every environment (production, preprod, and
@@ -138,14 +138,14 @@ values, except for `BETTER_AUTH_SECRET`, which is replaced with a fresh
 one the first time the environment is provisioned. Later pushes to the
 same branch leave it alone, so a reviewer's session survives your pushes.
 
-### A variable for one preview only
+### A variable for one feature environment only
 
 To try something on one feature environment alone, a flag or an
 undocumented field, commit `.harness/env/<name>.env` on the feature branch,
 where `<name>` is the feature name:
 
 ```
-# this preview only
+# this feature environment only
 FEATURE_FLAG=on
 RECALL_FIELD="undocumented: yes"
 ```
@@ -187,12 +187,12 @@ that variable unset there, and the strict form would silently stop seeding
 its preprod environment. If you prefer the strict form, set `SEED_DATA=true`
 on preprod in the Railway dashboard first.
 
-## Railway preview URL
+## The URL of the feature environment
 
 A PostToolUse hook (`.claude/hooks/post-push-railway-url.sh`) tries to
-fetch the Railway preview URL after every `git push`. However, hook output
-is not always visible in your context. **After your final push, always
-manually fetch and include the Railway URL in your summary:**
+fetch the URL of the feature environment after every `git push`. However, hook
+output is not always visible in your context. **After your final push, always
+fetch that URL yourself and include it in your summary:**
 
 ```
 bash .claude/scripts/get-railway-url.sh
@@ -234,6 +234,6 @@ deleted environment) the existing file is left alone and the run warns,
 so a blip never costs you a working link. The deployment trigger is healed the same way:
 every provisioning run repoints any trigger still targeting `preprod` at
 `feature/<name>` and redeploys the app service, so a half-provisioned
-environment never silently serves preprod code on the preview URL.
-Concurrent pushes to the same `claude/...` branch queue instead of
+environment never silently serves preprod code on the URL of the feature
+environment. Concurrent pushes to the same `claude/...` branch queue instead of
 cancelling, so a fresh push never interrupts in-flight provisioning.

@@ -81,12 +81,12 @@ documenting it would restate what the code already says.
 
 For prose aimed at agent readers:
 - Lead with the invariant or the trap, not with narrative
-- Never restate what the code says
 - Name files and exports in backticks with every claim
 - Prefer short tables to paragraphs
 - Keep grep anchors stable (decision ids, glossary terms, headings).
   Renaming a heading breaks a future session's search
-- When a fact moves, leave no copy behind
+- Never restate what the code says; when a fact moves, leave no copy behind
+- A feature branch's environment is a "feature environment", never "preview"
 - Never use em dashes (U+2014): commas, colons, semicolons or parentheses
   instead. A PreToolUse hook blocks any write containing one (`Write`,
   `Edit`, a `Bash` command carrying a message or heredoc, the GitHub MCP

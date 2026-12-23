@@ -1,7 +1,7 @@
 name: Verify Railway deploy
 
 # Every Railway environment that exists gets its deploy checked, in Actions
-# rather than in a session: a feature preview after each provisioning run,
+# rather than in a session: a feature environment after each provisioning run,
 # preprod after every push to it, production after every push to main. The
 # check is verify-deploy.sh, which compares the x-harness-sha header the app
 # serves with the commit that should be live (and accepts a commit whose
@@ -9,25 +9,26 @@ name: Verify Railway deploy
 # status, deploy/preview, deploy/preprod or deploy/production, on the commit
 # that should be serving, so it shows on the pull request and the commit list.
 #
-# A feature that did not opt in to a preview (.harness-feature line 2 is not
-# `preview: yes`) has no .railway-url and gets no status. A repository that
-# has not finished its Railway bootstrap has no preprod-url or production-url
-# line in its history and gets no status either. Neither is a failure.
+# A feature that did not opt in to a feature environment (.harness-feature line
+# 2 is not `preview: yes`) has no .railway-url and gets no status. A repository
+# that has not finished its Railway bootstrap has no preprod-url or
+# production-url line in its history and gets no status either. Neither is a
+# failure.
 #
 # The status is information, never a gate: the preprod merge gate waits for
 # the `check` and `tests` runs only, and /release keeps its own production
 # check before it closes the change.
 #
-# The preview check is CALLED by feature-branch-railway.yml, as a job that
-# needs its provisioning job, and is handed the session branch and commit.
-# It cannot follow that workflow by workflow_run: a run started by
+# The feature environment check is CALLED by feature-branch-railway.yml, as a
+# job that needs its provisioning job, and is handed the session branch and
+# commit. It cannot follow that workflow by workflow_run: a run started by
 # workflow_run carries the default branch as its head, so a third link in
 # the chain would never see the claude/ branch.
 on:
   workflow_call:
     inputs:
       head_branch:
-        description: The claude/ branch whose push provisioned the preview
+        description: The claude/ branch whose push provisioned the feature environment
         required: true
         type: string
       head_sha:
@@ -63,7 +64,7 @@ jobs:
           REF_NAME: ${{ github.ref_name }}
           PUSHED_SHA: ${{ github.sha }}
         run: |
-          URL=""; SHA=""; ENVIRONMENT=""
+          URL=""; SHA=""; ENVIRONMENT=""; LABEL=""
           if [ -n "$HEAD_BRANCH" ]; then
             case "$HEAD_BRANCH" in claude/*) ;; *) echo "Not a session branch: $HEAD_BRANCH"; exit 0 ;; esac
             NAME=$(bash .claude/scripts/resolve-feature-name.sh "$HEAD_BRANCH")
@@ -71,10 +72,13 @@ jobs:
               URL=$(git show "origin/feature/$NAME:.railway-url" 2>/dev/null | head -n1 | tr -d '[:space:]' || true)
               SHA=$(git rev-parse "origin/feature/$NAME")
             fi
-            ENVIRONMENT=preview
-            [ -n "$URL" ] || echo "::notice::feature/$NAME has no .railway-url (no preview requested, or not published yet); nothing to verify."
+            # The status keeps the name deploy/preview, which is read by name;
+            # what a person reads says feature environment.
+            ENVIRONMENT=preview; LABEL="feature environment"
+            [ -n "$URL" ] || echo "::notice::feature/$NAME has no .railway-url (no feature environment requested, or not published yet); nothing to verify."
           else
             if [ "$REF_NAME" = main ]; then ENVIRONMENT=production; KEY=production-url; else ENVIRONMENT=preprod; KEY=preprod-url; fi
+            LABEL=$ENVIRONMENT
             URL=$(git log --format=%B | sed -n "s/^$KEY: *//p" | head -n1 | tr -d '[:space:]')
             SHA="$PUSHED_SHA"
             [ -n "$URL" ] || echo "::notice::No $KEY line in this repository's history (Railway bootstrap not finished); nothing to verify."
@@ -84,12 +88,13 @@ jobs:
           case "$URL" in
             http://*|https://*) ;;
             "") ;;
-            *) echo "::notice::The $ENVIRONMENT URL on record is not a URL ($URL); nothing to verify."; URL="" ;;
+            *) echo "::notice::The $LABEL URL on record is not a URL ($URL); nothing to verify."; URL="" ;;
           esac
           {
             echo "url=$URL"
             echo "sha=$SHA"
             echo "environment=$ENVIRONMENT"
+            echo "label=$LABEL"
           } >> "$GITHUB_OUTPUT"
 
       - name: Mark the check pending
@@ -111,6 +116,7 @@ jobs:
           SHA: ${{ steps.target.outputs.sha }}
           URL: ${{ steps.target.outputs.url }}
           ENVIRONMENT: ${{ steps.target.outputs.environment }}
+          LABEL: ${{ steps.target.outputs.label }}
         run: |
           RESULT=$(bash .claude/scripts/verify-deploy.sh "$URL" "$SHA" | head -n1)
           echo "$RESULT"
@@ -122,4 +128,4 @@ jobs:
           gh api -X POST "repos/${{ github.repository }}/statuses/$SHA" \
             -f state="$STATE" -f context="deploy/$ENVIRONMENT" \
             -f description="${RESULT:0:139}" -f target_url="$URL" >/dev/null
-          [ "$STATE" = success ] || echo "::warning::$ENVIRONMENT at $URL is not serving ${SHA:0:7}: $RESULT"
+          [ "$STATE" = success ] || echo "::warning::$LABEL at $URL is not serving ${SHA:0:7}: $RESULT"

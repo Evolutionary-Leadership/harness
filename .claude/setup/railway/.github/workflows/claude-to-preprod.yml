@@ -94,9 +94,10 @@ jobs:
 
       - name: Delete Railway environment
         # Merge path only. A PR opened by /review keeps its environment: humans
-        # are about to exercise the change on the preview URL, and tearing it
-        # down under them is what made the workflow republish .railway-url
-        # after cleanup, which is how the URL leaked into preprod.
+        # are about to exercise the change on the URL of the feature
+        # environment, and tearing it down under them is what made the workflow
+        # republish .railway-url after cleanup, which is how the URL leaked into
+        # preprod.
         if: env.RAILWAY_ACCOUNT_TOKEN != '' && env.RAILWAY_PROJECT_ID != '' && steps.signal.outputs.review != 'true'
         env:
           RAILWAY_ACCOUNT_TOKEN: ${{ secrets.RAILWAY_ACCOUNT_TOKEN }}
@@ -231,9 +232,9 @@ jobs:
           if [ "$REVIEW" != "true" ]; then
             SIGNAL_FILES="$SIGNAL_FILES .railway-url"
           fi
-          # The preview's own variables (.harness/env/<name>.env) go the same
-          # way and for the same reason: they belong to the environment the
-          # merge path just deleted, and a review keeps both. A file path,
+          # The feature environment's own variables (.harness/env/<name>.env) go
+          # the same way and for the same reason: they belong to the environment
+          # the merge path just deleted, and a review keeps both. A file path,
           # not the directory, so git rm needs no -r.
           if [ "$REVIEW" != "true" ]; then
             SIGNAL_FILES="$SIGNAL_FILES .harness/env/${FEATURE_BRANCH#feature/}.env"

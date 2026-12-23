@@ -56,7 +56,7 @@ mechanically implicates the doc. Start from
 
 | Doc | Subsystem |
 |---|---|
-| [railway-environments.md](./architecture/railway-environments.md) | Per-environment Postgres, object-storage bucket, app service, and the preview-URL contract |
+| [railway-environments.md](./architecture/railway-environments.md) | Per-environment Postgres, object-storage bucket, app service, and how the URL of a feature environment is published |
 
 ### Decisions (ADRs)
 
