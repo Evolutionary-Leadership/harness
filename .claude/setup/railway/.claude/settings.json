@@ -16,11 +16,11 @@
         "hooks": [
           {
             "type": "command",
-            "command": "./.claude/hooks/prevent-em-dash.sh"
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/prevent-em-dash.sh"
           },
           {
             "type": "command",
-            "command": "./.claude/hooks/protect-frozen-docs.sh"
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/protect-frozen-docs.sh"
           }
         ]
       },
@@ -29,11 +29,11 @@
         "hooks": [
           {
             "type": "command",
-            "command": "./.claude/hooks/prevent-em-dash.sh"
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/prevent-em-dash.sh"
           },
           {
             "type": "command",
-            "command": "./.claude/hooks/protect-frozen-docs.sh"
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/protect-frozen-docs.sh"
           }
         ]
       },
@@ -42,11 +42,11 @@
         "hooks": [
           {
             "type": "command",
-            "command": "./.claude/hooks/prevent-em-dash.sh"
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/prevent-em-dash.sh"
           },
           {
             "type": "command",
-            "command": "./.claude/hooks/release-push-gate.sh"
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/release-push-gate.sh"
           }
         ]
       },
@@ -55,11 +55,11 @@
         "hooks": [
           {
             "type": "command",
-            "command": "./.claude/hooks/prevent-em-dash.sh"
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/prevent-em-dash.sh"
           },
           {
             "type": "command",
-            "command": "./.claude/hooks/release-push-gate.sh"
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/release-push-gate.sh"
           }
         ]
       }
@@ -70,7 +70,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash .claude/scripts/session-start.sh"
+            "command": "bash \"$CLAUDE_PROJECT_DIR\"/.claude/scripts/session-start.sh"
           }
         ]
       }
@@ -82,7 +82,7 @@
           {
             "type": "command",
             "if": "Bash(git push)",
-            "command": "./.claude/hooks/post-push-railway-url.sh"
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/post-push-railway-url.sh"
           }
         ]
       }

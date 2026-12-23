@@ -20,20 +20,34 @@ set -uo pipefail
 
 INPUT=$(cat)
 
-ROOT=$(printf '%s' "$INPUT" | jq -r '.cwd // empty' 2>/dev/null)
-[ -n "$ROOT" ] || ROOT=$PWD
-MANIFEST="$ROOT/docs/README.md"
-[ -f "$MANIFEST" ] || exit 0
+CWD=$(printf '%s' "$INPUT" | jq -r '.cwd // empty' 2>/dev/null)
+[ -n "$CWD" ] || CWD=$PWD
 
 TOOL=$(printf '%s' "$INPUT" | jq -r '.tool_name // empty' 2>/dev/null)
 case "$TOOL" in Write|Edit) ;; *) exit 0 ;; esac
 
 TARGET=$(printf '%s' "$INPUT" | jq -r '.tool_input.file_path // empty' 2>/dev/null)
 [ -n "$TARGET" ] || exit 0
+case "$TARGET" in /*) ;; *) TARGET="$CWD/${TARGET#./}" ;; esac
+[ -f "$TARGET" ] || exit 0
+
+# The project is the one the file is in, wherever the session stands.
+DIR=$(dirname -- "$TARGET")
+START=${CLAUDE_PROJECT_DIR:-$CWD}
+ROOT=$(CLAUDE_PROJECT_DIR=$START bash "$(dirname -- "${BASH_SOURCE[0]}")/../scripts/project-root.sh" "$DIR")
+[ -n "$ROOT" ] || ROOT=$START
+MANIFEST="$ROOT/docs/README.md"
+[ -f "$MANIFEST" ] || exit 0
 
 # The manifest names paths relative to the repo (docs/x.md) or to docs/ (x.md).
 REL=${TARGET#"$ROOT"/}
-REL=${REL#./}
+case "$REL" in
+  # A symlinked folder, or a path that climbs: compare the real paths.
+  /* | ../* | */../* | */./*)
+    REL="$(cd -- "$DIR" && pwd -P)/$(basename -- "$TARGET")"
+    REL=${REL#"$(cd -- "$ROOT" && pwd -P)"/}
+    ;;
+esac
 SHORT=${REL#docs/}
 
 frozen=$(awk -v rel="$REL" -v short="$SHORT" '
@@ -54,10 +68,6 @@ frozen=$(awk -v rel="$REL" -v short="$SHORT" '
 ' "$MANIFEST")
 [ "$frozen" = "yes" ] || exit 0
 
-FILE="$TARGET"
-case "$FILE" in /*) ;; *) FILE="$ROOT/$FILE" ;; esac
-[ -f "$FILE" ] || exit 0
-
 block() {
   MSG="BLOCKED: $REL is a frozen record; append a dated correction instead."
   printf '%s\n' "$MSG"
@@ -71,10 +81,10 @@ trap 'rm -f "$TMP"' EXIT
 case "$TOOL" in
   Write)
     printf '%s' "$INPUT" | jq -j '.tool_input.content // ""' > "$TMP"
-    SIZE=$(wc -c < "$FILE")
+    SIZE=$(wc -c < "$TARGET")
     NEW=$(wc -c < "$TMP")
     [ "$NEW" -ge "$SIZE" ] || block
-    head -c "$SIZE" "$TMP" | cmp -s - "$FILE" || block
+    head -c "$SIZE" "$TMP" | cmp -s - "$TARGET" || block
     ;;
   Edit)
     OLD=$(printf '%s' "$INPUT" | jq -r '.tool_input.old_string // ""')
@@ -83,7 +93,7 @@ case "$TOOL" in
     [ "$ALL" = "true" ] && block
     printf '%s' "$INPUT" | jq -j '.tool_input.old_string // ""' > "$TMP"
     OLDSIZE=$(wc -c < "$TMP")
-    tail -c "$OLDSIZE" "$FILE" | cmp -s - "$TMP" || block
+    tail -c "$OLDSIZE" "$TARGET" | cmp -s - "$TMP" || block
     printf '%s' "$INPUT" | jq -j '.tool_input.new_string // ""' | head -c "$OLDSIZE" | cmp -s - "$TMP" || block
     ;;
 esac

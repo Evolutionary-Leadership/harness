@@ -28,6 +28,7 @@
 // Usage:
 //   harness-upgrade-plan.mjs --target <dir> --local <dir> --variant <v>
 //                            [--previous <dir>] [--pretty] [--verbose]
+//                            [--replace-commands]
 //
 //   --target    a checkout of the version being upgraded to
 //   --local     the repository being upgraded
@@ -40,6 +41,10 @@
 //   --verbose   include the full per-path `blocked` list. Off by default:
 //               it runs to well over a hundred entries on a real tree and
 //               `blockedSummary` is what a caller renders.
+//   --replace-commands
+//               the one mode that writes: apply the plan's `replaceCommands`
+//               to the local .claude/settings.json and print what moved,
+//               instead of printing a plan. Safe to run twice.
 //
 // The plan also carries `hazards`: things about THIS repository, read from
 // its own stamp, that an upgrade would otherwise carry past in silence. They
@@ -53,10 +58,10 @@
 // it back onto the root it already passed in.
 //
 // Prints a JSON plan on stdout. Exit 0 on success (an empty plan is a
-// success), 2 on a usage error, 3 when the target is not a rendered
-// harness tree.
+// success), 1 when --replace-commands cannot read the local settings, 2 on a
+// usage error, 3 when the target is not a rendered harness tree.
 
-import { readdirSync, readFileSync, statSync, existsSync } from "node:fs";
+import { readdirSync, readFileSync, statSync, existsSync, writeFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -434,6 +439,116 @@ export function configKeys(path, text) {
   return value === null ? null : new Set(keyPaths(value));
 }
 
+// Every hook command in a settings object, with where it hangs.
+function hookHandlers(settings) {
+  const out = [];
+  for (const [event, entries] of Object.entries(settings?.hooks ?? {})) {
+    for (const entry of Array.isArray(entries) ? entries : []) {
+      for (const handler of Array.isArray(entry?.hooks) ? entry.hooks : []) {
+        if (typeof handler?.command === "string") out.push({ event, entry, handler });
+      }
+    }
+  }
+  return out;
+}
+
+// What a hook command runs, with its spelling taken out: quotes, a leading
+// `bash`, CLAUDE_PROJECT_DIR and a leading `./`.
+function commandKey(command) {
+  return command
+    .replace(/["']/g, "")
+    .replace(/^\s*bash\s+/, "")
+    .replace(/\$(?:CLAUDE_PROJECT_DIR|\{CLAUDE_PROJECT_DIR(?::?-[^}]*)?\})\//g, "")
+    .replace(/(^|\s)\.\//g, "$1");
+}
+
+// The harness's own hook commands this project carries in another spelling
+// than the target's, as { from, to }.
+//
+// These are the one value a merge replaces. A respelled command is the
+// harness correcting itself (a relative path that stopped resolving after a
+// `cd`), so adding it beside the old one keeps the fault and wires the hook
+// twice. Which commands are the harness's is read off the target rather than
+// kept in a table, so the next respelling needs no edit here; a hook the
+// target does not ship is never matched.
+function commandsToReplace(target, local) {
+  const current = new Map(hookHandlers(target).map(({ handler }) => [commandKey(handler.command), handler.command]));
+  const found = new Map();
+  for (const { handler } of hookHandlers(local)) {
+    const to = current.get(commandKey(handler.command));
+    if (to !== undefined && to !== handler.command) found.set(handler.command, to);
+  }
+  return [...found].map(([from, to]) => ({ from, to }));
+}
+
+// A copy of the settings with each `from` replaced by its `to` in place.
+// Where that leaves one matcher running the same command twice, because an
+// earlier upgrade had put the new spelling beside the old, the first stays,
+// where the project had it, with whatever the project set on either.
+function withCommandsReplaced(settings, replacements) {
+  const out = structuredClone(settings);
+  const renamed = new Map(replacements.map(({ from, to }) => [from, to]));
+  const ours = new Set(renamed.values());
+  const seen = new Map();
+  const doubled = new Set();
+  for (const { event, entry, handler } of hookHandlers(out)) {
+    if (renamed.has(handler.command)) handler.command = renamed.get(handler.command);
+    if (!ours.has(handler.command)) continue;
+    const key = JSON.stringify([event, entry.matcher, handler.if, handler.command]);
+    const first = seen.get(key);
+    if (first === undefined) seen.set(key, handler);
+    else {
+      Object.assign(first, { ...handler, ...first });
+      doubled.add(handler);
+    }
+  }
+  if (doubled.size === 0) return out;
+  for (const [event, entries] of Object.entries(out.hooks)) {
+    if (!Array.isArray(entries)) continue;
+    out.hooks[event] = entries.filter((entry) => {
+      if (!Array.isArray(entry?.hooks) || !entry.hooks.some((h) => doubled.has(h))) return true;
+      entry.hooks = entry.hooks.filter((h) => !doubled.has(h));
+      return entry.hooks.length > 0;
+    });
+  }
+  return out;
+}
+
+// The same replacement on a settings file's text, or null when there is
+// nothing to replace or either side cannot be read. The text is edited in
+// place, so the file keeps its own layout, and written out again only when a
+// doubled entry has to go. scripts/check-dogfood.mjs imports this so the forge
+// fixes itself the way an upgrade fixes a project.
+export function replaceCommandsIn(path, targetText, localText) {
+  const target = configValue(path, targetText);
+  const local = configValue(path, localText);
+  if (target === null || local === null) return null;
+  const replacements = commandsToReplace(target, local);
+  if (replacements.length === 0) return null;
+  const replaced = withCommandsReplaced(local, replacements);
+  const inPlace = replacements.reduce((text, { from, to }) => text.replaceAll(JSON.stringify(from), () => JSON.stringify(to)), localText);
+  if (JSON.stringify(configValue(path, inPlace)) === JSON.stringify(replaced)) return { replacements, text: inPlace };
+  const indent = localText.match(/^[ \t]+(?=")/m)?.[0] ?? "  ";
+  const end = localText.endsWith("\n") ? "\n" : "";
+  return { replacements, text: JSON.stringify(replaced, null, indent) + end };
+}
+
+// The part of a hook entry the local list does not have. An entry is a
+// matcher plus the hooks it runs, and a project adds its own hooks to the
+// harness's matchers, so comparing entries whole would offer every hook of a
+// shared matcher again. A handler counts as present only when the local one
+// also carries every field the target sets: a field the harness added is
+// still reported.
+function missingHooks(entry, local) {
+  const wired = local.filter((e) => e?.matcher === entry.matcher && Array.isArray(e.hooks)).flatMap((e) => e.hooks);
+  const hooks = entry.hooks.filter((h) =>
+    !wired.some((w) =>
+      typeof h.command === "string"
+        ? w?.command === h.command && w.if === h.if && Object.keys(h).every((k) => k in w)
+        : JSON.stringify(w) === JSON.stringify(h)));
+  return hooks.length > 0 ? [{ ...entry, hooks }] : [];
+}
+
 // Key paths where the target sets a list carrying entries the local list
 // does not. An array is a leaf to `keyPaths`, because a list is one
 // setting whose value a project chooses, and for `railway.json`'s
@@ -460,7 +575,9 @@ function newListEntries(target, local, prefix = "") {
   if (Array.isArray(target)) {
     if (!Array.isArray(local)) return {};
     const have = new Set(local.map((entry) => JSON.stringify(entry)));
-    const missing = target.filter((entry) => !have.has(JSON.stringify(entry)));
+    const missing = target
+      .filter((entry) => !have.has(JSON.stringify(entry)))
+      .flatMap((entry) => (Array.isArray(entry?.hooks) ? missingHooks(entry, local) : [entry]));
     return missing.length > 0 ? { [prefix]: missing } : {};
   }
   if (target === null || typeof target !== "object") return {};
@@ -490,10 +607,16 @@ function newListEntries(target, local, prefix = "") {
 // claim as "nothing is missing". Saying "expect no change" about a file
 // that quietly gained a hook is the single error this detection must never
 // make, and `newLists` is what keeps the two apart.
+//
+// The lists are compared as they stand once `replaceCommands` is applied, so
+// a respelled command is reported as a replacement and never also as an
+// entry to add.
 export function configDelta(path, targetText, localText) {
   const target = configValue(path, targetText);
-  const local = configValue(path, localText);
-  if (target === null || local === null) return null;
+  const found = configValue(path, localText);
+  if (target === null || found === null) return null;
+  const replaceCommands = commandsToReplace(target, found);
+  const local = replaceCommands.length > 0 ? withCommandsReplaced(found, replaceCommands) : found;
   const targetKeys = keyPaths(target);
   // A target that sets nothing readable proves nothing: an empty set is
   // trivially contained in anything, and reading "the project already has
@@ -505,6 +628,7 @@ export function configDelta(path, targetText, localText) {
     newKeys: targetKeys.filter((k) => !localKeys.has(k)).sort(),
     newLists: newListPaths(target, local).sort(),
     newEntries: newListEntries(target, local),
+    replaceCommands,
   };
 }
 
@@ -580,7 +704,7 @@ export function buildPlan({ targetRoot, localRoot, variant, previousRoot }) {
         // saying so is what stops the project's own entries being
         // silently dropped.
         //
-        // There are three shapes of difference, not one, and the entry
+        // There are four shapes of difference, not one, and the entry
         // names which:
         //
         //   merge: true          the target sets keys this project lacks.
@@ -591,21 +715,25 @@ export function buildPlan({ targetRoot, localRoot, variant, previousRoot }) {
         //                        (`newLists`). Whether to take them depends
         //                        on whether the harness owns that list, so
         //                        it is put to the user rather than ruled on.
+        //   merge: "replace"     nothing is absent, but this project runs
+        //                        the harness's own hook commands in an older
+        //                        spelling. `replaceCommands` says which, and
+        //                        rides along with the first two as well.
         //   merge: "superseded"  nothing the target sets is absent here.
         //                        The merge would change nothing, and the
         //                        difference is values this project chose.
         //
-        // All three stay in `update` rather than being dropped, because a
+        // All four stay in `update` rather than being dropped, because a
         // template default that has diverged is worth seeing; what changes
-        // is how the skill renders it. Both strings are truthy, so a caller
-        // still testing `merge` for truthiness cannot read either as a copy.
+        // is how the skill renders it. Every string is truthy, so a caller
+        // still testing `merge` for truthiness cannot read one as a copy.
         if (!present) {
           plan.create.push({ path, source, class: "config" });
         } else if (!sameContent(absolute, local)) {
           const delta = readDelta(path, absolute, local);
           const entry = { path, source, class: "config", merge: true };
           if (delta && delta.newKeys.length === 0 && delta.newLists.length === 0) {
-            entry.merge = "superseded";
+            entry.merge = delta.replaceCommands.length > 0 ? "replace" : "superseded";
           } else if (delta && delta.newKeys.length === 0) {
             entry.merge = "values-only";
             entry.newLists = delta.newLists;
@@ -617,6 +745,7 @@ export function buildPlan({ targetRoot, localRoot, variant, previousRoot }) {
               entry.newEntries = delta.newEntries;
             }
           }
+          if (delta?.replaceCommands.length > 0) entry.replaceCommands = delta.replaceCommands;
           plan.update.push(entry);
         }
         break;
@@ -656,8 +785,26 @@ export function buildPlan({ targetRoot, localRoot, variant, previousRoot }) {
   return plan;
 }
 
+// `--replace-commands`: do in the local tree what the plan's
+// `replaceCommands` says, and report it one command per line. A settings file
+// that cannot be read throws: "nothing to replace" would be a false all-clear.
+function applyReplacements(plan, localRoot) {
+  const lines = [];
+  const settings = join(localRoot, ".claude", "settings.json");
+  if (isFile(settings) && configValue(settings, readFileSync(settings, "utf8")) === null) {
+    throw new Error(".claude/settings.json could not be read as JSON, so nothing was replaced. Replace the harness's old hook commands in it by hand.");
+  }
+  for (const { path, source } of plan.update.filter((e) => e.replaceCommands)) {
+    const local = join(localRoot, path);
+    const { replacements, text } = replaceCommandsIn(path, readFileSync(join(plan.targetRoot, source), "utf8"), readFileSync(local, "utf8"));
+    writeFileSync(local, text);
+    for (const { from, to } of replacements) lines.push(`${path}: ${from} -> ${to}`);
+  }
+  return `${lines.length > 0 ? lines.join("\n") : "nothing to replace: no hook command here is an older spelling of the harness's own"}\n`;
+}
+
 function parseArgs(argv) {
-  const args = { pretty: false, verbose: false };
+  const args = { pretty: false, verbose: false, replaceCommands: false };
   for (let i = 0; i < argv.length; i += 1) {
     const flag = argv[i];
     if (flag === "--pretty") {
@@ -666,6 +813,10 @@ function parseArgs(argv) {
     }
     if (flag === "--verbose") {
       args.verbose = true;
+      continue;
+    }
+    if (flag === "--replace-commands") {
+      args.replaceCommands = true;
       continue;
     }
     // Reject an unknown flag before asking for its value, so a typo
@@ -695,7 +846,7 @@ function main(argv) {
   }
   for (const required of ["targetRoot", "localRoot", "variant"]) {
     if (!args[required]) {
-      process.stderr.write("usage: harness-upgrade-plan.mjs --target <dir> --local <dir> --variant <v> [--previous <dir>] [--pretty] [--verbose]\n");
+      process.stderr.write("usage: harness-upgrade-plan.mjs --target <dir> --local <dir> --variant <v> [--previous <dir>] [--pretty] [--verbose] [--replace-commands]\n");
       return 2;
     }
   }
@@ -712,6 +863,15 @@ function main(argv) {
   } catch (err) {
     process.stderr.write(`${err.message}\n`);
     return 3;
+  }
+  if (args.replaceCommands) {
+    try {
+      process.stdout.write(applyReplacements(plan, args.localRoot));
+      return 0;
+    } catch (err) {
+      process.stderr.write(`${err.message}\n`);
+      return 1;
+    }
   }
   // The refused set runs to well over a hundred entries on a real tree,
   // dominated by the setup payloads, and the caller renders the grouped

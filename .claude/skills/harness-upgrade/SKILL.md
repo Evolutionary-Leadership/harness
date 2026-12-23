@@ -365,6 +365,10 @@ Config to merge ({n})   <- never copied over; your entries are kept
   {path}   adds {keys}
     {diff}
 
+Hook commands to replace ({n})   <- the harness's own, in an older spelling
+  {from}
+    -> {to}
+
 Config where only values differ ({n})   <- no setting of yours is missing
   {path}   the template's {list} carries entries yours does not
 
@@ -385,14 +389,19 @@ Version stamp
   .harness-version: version line {CURRENT} -> {TARGET}, written last
 ```
 
-A config update entry names which of three shapes it is, and each gets its
+A config update entry names which of four shapes it is, and each gets its
 own list. Never fold them together:
 
 | `merge` | List | Means |
 |---|---|---|
 | `true` | Config to merge | the template sets keys this project lacks. `newKeys` says which; render them, so the user sees the size before approving |
 | `"values-only"` | Only values differ | no setting is missing, but a list the template sets carries entries this one does not. `newLists` names the key paths, `newEntries` the missing entries under each |
+| `"replace"` | Hook commands to replace | nothing is missing, but the project runs the harness's own hook commands in an older spelling. `replaceCommands` lists them as `from` and `to` |
 | `"superseded"` | Already ahead | nothing the template sets is absent here. The merge would change nothing |
+
+`replaceCommands` can also ride along with `true` and `"values-only"`; list
+the commands under their own heading then too. They are part of the plan the
+user confirms, not a separate question.
 
 **`"values-only"` is a question, not a verdict, and it is the user's to
 answer.** Whether the template's extra list entries should be taken depends
@@ -426,7 +435,7 @@ The planner has already resolved which layer each file comes from, so
 apply its `source`, joined onto `targetRoot`, rather than recomputing a
 path.
 
-Two kinds of entry are not plain copies:
+These entries are not plain copies:
 
 **Anything marked `merge: true`** (the config class): add what the target
 introduced and keep everything the project added. Never drop a key the
@@ -436,7 +445,30 @@ project has and the target does not.
 > only ever adds keys the project is missing. There is no case in which
 > the template's value for a key the project has already chosen is the
 > right one: the project chose it later, and with knowledge of its own
-> stack that the template does not have.
+> stack that the template does not have. The one exception is a value the
+> project never chose: a hook command of the harness's own, next.
+
+**Anything carrying `replaceCommands`**, whichever `merge` value it has: the
+harness respelled a hook command it ships, and the old spelling has a fault
+(up to 0.21.0 it was a relative path, which stopped being found after a `cd`,
+so the hook guarded nothing). Replace it where it stands; **never add the new
+command beside the old one**, which keeps the fault and wires the hook twice.
+Do not edit the file by hand. Once the approved files are copied, run:
+
+```bash
+node .claude/scripts/harness-upgrade-plan.mjs \
+  --target "$WORK/target" \
+  --local . \
+  --variant "$VARIANT" \
+  --replace-commands
+```
+
+It changes only those commands, drops one that a previous upgrade had already
+put beside its old spelling, prints each replacement, and leaves every hook
+the project wrote itself alone. Exit 1 means it could not read the settings
+file and replaced nothing: make the replacements by hand, say so, and do not
+stamp the version while an old command is left. Take the list entries below
+after it, not before.
 
 **Anything marked `merge: "superseded"`**: do nothing to the file, and say
 so. The project sets every key the template's copy sets and its lists
@@ -503,6 +535,9 @@ post-condition check rather than a claim: it proves the copies landed.
 | Nothing the user approved is left | Amend the stamp, below |
 | An approved entry is still listed | **Do not stamp.** Name the paths that did not land, say the repo now holds a mixture of `{CURRENT}` and `{TARGET}`, and stop |
 | Entries the user declined are still listed | Expected. They are not part of this upgrade; ignore them |
+
+An entry that still carries `replaceCommands` did not land either: run the
+command from step 7, then re-plan.
 
 `merge` entries are the one thing the re-plan cannot clear: a merged config
 still differs from the target's copy by design, so it comes back as an

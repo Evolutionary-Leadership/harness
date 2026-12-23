@@ -29,7 +29,7 @@
       ]
     },
     "config": {
-      "outcome": "merged, never copied over: new keys added, values the project set are kept",
+      "outcome": "merged, never copied over: new keys added, values the project set are kept, an old spelling of a hook command the harness ships is replaced",
       "paths": [
         ".claude/settings.json",
         ".github/dependabot.yml",
@@ -154,6 +154,11 @@
     },
     {
       "path": ".claude/scripts/list-skills.sh",
+      "class": "managed",
+      "variant": "both"
+    },
+    {
+      "path": ".claude/scripts/project-root.sh",
       "class": "managed",
       "variant": "both"
     },

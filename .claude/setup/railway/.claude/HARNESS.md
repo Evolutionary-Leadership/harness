@@ -161,7 +161,8 @@ need no branch protection**: the merge gate polls the check run directly
 ### Hooks
 
 **A hook never sleeps; polling is a script the session runs on purpose.** A
-hook does one fetch or check and returns; anything that waits is a script.
+hook does one fetch or check and returns; a script waits. Start its command at
+`"$CLAUDE_PROJECT_DIR"/`: after a `cd` a relative hook is not found or run.
 
 - **SessionStart**: `.claude/scripts/session-start.sh`. On a `claude/`
   branch it resolves the feature name and merges previous work from a
@@ -492,7 +493,7 @@ by the path itself, in this precedence (the first matching rule wins):
 | Blocked | `.claude/setup/**`, `.claude/skills/setup/**`, `.claude/scripts/setup.sh`, the `harness-preflight.yml` and `harness-railway.yml` workflows, `.harness-bootstrap`, `.harness-preflight` | Never written: one-shot machinery that must never re-arm |
 | Blocked | `README.md` | Never written: the template's README is not your project's |
 | Stamp | `.harness-version` | Only the `version:` line moves; every other field survives |
-| Config | `.claude/settings.json`, `.github/dependabot.yml`, `railway.json`, `.env.example` | Merged, never copied over: new keys are added, values you set are kept, a differing list is put to you |
+| Config | `.claude/settings.json`, `.github/dependabot.yml`, `railway.json`, `.env.example` | Merged, never copied over: new keys are added, values you set are kept, a differing list is put to you; an old spelling of a hook command the harness ships is replaced in place |
 | Starter (app) | `server.js`, `package.json`, `.gitignore`, `LICENSE`, `NOTICE` | Created only when missing, per file; never overwritten, never recreated once you delete it |
 | Starter (docs) | `docs/**`, `scripts/**` | Same write-once rule; a partial `docs/` tree gets only its missing pieces |
 | Managed (named) | `scripts/check-spec.mjs`, `gate-run.mjs`, `judge-plan.mjs`, `retrieval.mjs`, `spec-test-claims.mjs` (the spec loop, inert while `spec_product` is unset) and `scripts/strip-em-dash.sh` (the em-dash hook's helper) | Named exceptions to the starter prefix: replaced, so a fix reaches you |

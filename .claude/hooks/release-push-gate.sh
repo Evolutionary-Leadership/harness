@@ -24,8 +24,10 @@ set -uo pipefail
 INPUT=$(cat)
 
 TOOL=$(printf '%s' "$INPUT" | jq -r '.tool_name // empty' 2>/dev/null)
-ROOT=$(printf '%s' "$INPUT" | jq -r '.cwd // empty' 2>/dev/null)
-[ -n "$ROOT" ] || ROOT=$PWD
+CWD=$(printf '%s' "$INPUT" | jq -r '.cwd // empty' 2>/dev/null)
+[ -n "$CWD" ] || CWD=$PWD
+ROOT=$(bash "$(dirname -- "${BASH_SOURCE[0]}")/../scripts/project-root.sh" "$CWD")
+[ -n "$ROOT" ] || ROOT=${CLAUDE_PROJECT_DIR:-$CWD}
 SCRIPT="$ROOT/.claude/scripts/release-authority.sh"
 
 authorized() {

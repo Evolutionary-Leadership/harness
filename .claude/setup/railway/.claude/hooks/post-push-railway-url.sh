@@ -18,6 +18,10 @@ if ! echo "$COMMAND" | grep -q 'git push'; then
   exit 0
 fi
 
+# The session may have pushed from a subfolder: work from the project root.
+SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)
+cd "$(bash "$SCRIPT_DIR/../scripts/project-root.sh" "$(echo "$INPUT" | jq -r '.cwd // empty')")" || exit 0
+
 BRANCH=$(git branch --show-current 2>/dev/null || echo "")
 if [[ ! "$BRANCH" == claude/* ]]; then
   exit 0
@@ -26,7 +30,6 @@ fi
 # Resolve the feature branch name: prefer the slug in .harness-feature, else
 # fall back to the random session codename. Shared resolver keeps this in
 # agreement with the workflows and get-railway-url.sh.
-SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)
 FEATURE_NAME=$(bash "$SCRIPT_DIR/../scripts/resolve-feature-name.sh" "$BRANCH")
 FEATURE_BRANCH="feature/$FEATURE_NAME"
 
