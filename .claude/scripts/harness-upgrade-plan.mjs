@@ -595,7 +595,8 @@ function newListEntries(target, local, prefix = "") {
 //
 // This exists because "config to merge" had exactly one model of a
 // divergence: the same file with different additions. A project can also
-// have SUPERSEDED the template's default outright. railway.json is the
+// have SUPERSEDED the template's default outright. railway.json (whose
+// values the Railway workflows put on the live service) is the
 // case: the cell ships the generic scaffold default (`node server.js`,
 // npm, a Prisma migrate line) and a real project ships pnpm, drizzle and
 // its own start command. The target introduces no key the project lacks,

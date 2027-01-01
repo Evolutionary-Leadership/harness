@@ -11,7 +11,13 @@ release (a forge decision record).
 
 ## Draft, then validate, then accept
 
-Two commands, in this order:
+**When `release-notes/<version>.md` already exists, a change wrote it by hand
+with something a draft cannot know, such as what an existing project must do.
+Keep it.** Skip the draft, add a bullet for every change in the range it does
+not cover (the brief without `--draft` lists them), and validate it with the
+second command. If the version being cut is another one, rename the file.
+
+Otherwise two commands, in this order:
 
     node scripts/release-notes-brief.mjs --version <version without the leading v> --draft \
       > release-notes/<version>.md

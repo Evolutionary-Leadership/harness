@@ -1,13 +1,26 @@
 name: Verify Railway deploy
 
-# Every Railway environment that exists gets its deploy checked, in Actions
-# rather than in a session: a feature environment after each provisioning run,
-# preprod after every push to it, production after every push to main. The
-# check is verify-deploy.sh, which compares the x-harness-sha header the app
-# serves with the commit that should be live (and accepts a commit whose
-# changes touch no watched path as equivalent). The answer lands as a commit
-# status, deploy/preview, deploy/preprod or deploy/production, on the commit
-# that should be serving, so it shows on the pull request and the commit list.
+# Two jobs. `settings` puts the deploy settings of railway.json on the Railway
+# service of production and preprod, because Railway stops reading that file
+# on 2027-01-01 and a deploy without its start command runs no migrations
+# (railway-settings.mjs has the whole story). Production is written from
+# main's own railway.json, on every push to preprod too, so a release never
+# deploys onto a service that is still missing them. It is idempotent: a push
+# that changes nothing costs three reads. Run the workflow by hand to do it at
+# once. A feature environment gets its settings in feature-branch-railway.yml.
+#
+# `verify`: every Railway environment that exists gets its deploy checked, in
+# Actions rather than in a session: a feature environment after each
+# provisioning run, preprod after every push to it, production after every
+# push to main. The check is verify-deploy.sh, which compares the
+# x-harness-sha header the app serves with the commit that should be live (and
+# accepts a commit whose changes touch no path Railway watches as equivalent),
+# and then whether the serving deployment started with the project's own start
+# command: one that did not is live without its migrations, and turns the
+# status red. The answer lands as a commit status, deploy/preview,
+# deploy/preprod or deploy/production, on the commit that should be serving,
+# so it shows on the pull request and the commit list. A session, which has no
+# Railway token, reads "equivalent" from there.
 #
 # A feature that did not opt in to a feature environment (.harness-feature line
 # 2 is not `preview: yes`) has no .railway-url and gets no status. A repository
@@ -37,15 +50,77 @@ on:
         type: string
   push:
     branches: [preprod, main]
+  workflow_dispatch:
 
 jobs:
+  settings:
+    if: ${{ !inputs.head_branch }}
+    runs-on: ubuntu-latest
+    concurrency:
+      # One writer at a time, and never cut off between a write and the deploy
+      # that makes it count. Each run works from the tips of both branches, so
+      # one that GitHub drops from the queue is covered by the next.
+      group: railway-settings
+      cancel-in-progress: false
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The history of railway.json tells a value that came from the file
+          # from one the project set on the service itself, which stays.
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: Put the deploy settings on the service of production and preprod
+        env:
+          RAILWAY_ACCOUNT_TOKEN: ${{ secrets.RAILWAY_ACCOUNT_TOKEN }}
+          RAILWAY_PROJECT_ID: ${{ secrets.RAILWAY_PROJECT_ID }}
+          EVENT: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          if [ -f .github/workflows/harness-railway.yml ]; then
+            echo "::notice::The Railway bootstrap has not finished here; it puts the deploy settings on the service itself."
+            exit 0
+          fi
+          if [ -z "$RAILWAY_ACCOUNT_TOKEN" ] || [ -z "$RAILWAY_PROJECT_ID" ]; then
+            echo "::warning::RAILWAY_ACCOUNT_TOKEN or RAILWAY_PROJECT_ID is not a secret of this repository, so the settings in railway.json were not put on the Railway service. Railway stops reading that file on 2027-01-01: set the start command, watch paths, health check and restart policy on the service by hand, for production and preprod."
+            exit 0
+          fi
+          FAILED=0
+          for PAIR in production:main preprod:preprod; do
+            NAME=${PAIR%%:*}
+            BRANCH=${PAIR#*:}
+            if ! git fetch -q origin "$BRANCH"; then
+              echo "::error::$NAME: could not fetch $BRANCH, so its railway.json was not read."
+              FAILED=1
+              continue
+            fi
+            TIP=$(git rev-parse FETCH_HEAD)
+            # A deploy is started only for the environment this push is about,
+            # or for both when a person runs the workflow by hand. A release
+            # pushes main and then brings preprod to the same commit, and the
+            # queue may keep only the second run, so that one is about both.
+            ARGS=()
+            if [ "$REF_NAME" = "$BRANCH" ] || [ "$TIP" = "$GITHUB_SHA" ] || [ "$EVENT" = workflow_dispatch ]; then
+              ARGS+=(--commit="$TIP")
+            fi
+            node .claude/scripts/railway-settings.mjs apply --environment="$NAME" --ref="$TIP" "${ARGS[@]}" || FAILED=1
+          done
+          exit "$FAILED"
+
   verify:
+    needs: settings
+    # Also when the settings job failed or was skipped: the answer matters more
+    # then, not less.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     concurrency:
       # A newer deploy of the same environment supersedes an older check.
       group: verify-deploy-${{ inputs.head_branch || github.ref_name }}
       cancel-in-progress: true
-    timeout-minutes: 15
+    timeout-minutes: 25
     permissions:
       contents: read
       statuses: write
@@ -64,7 +139,7 @@ jobs:
           REF_NAME: ${{ github.ref_name }}
           PUSHED_SHA: ${{ github.sha }}
         run: |
-          URL=""; SHA=""; ENVIRONMENT=""; LABEL=""
+          URL=""; SHA=""; ENVIRONMENT=""; LABEL=""; RAILWAY_NAME=""
           if [ -n "$HEAD_BRANCH" ]; then
             case "$HEAD_BRANCH" in claude/*) ;; *) echo "Not a session branch: $HEAD_BRANCH"; exit 0 ;; esac
             NAME=$(bash .claude/scripts/resolve-feature-name.sh "$HEAD_BRANCH")
@@ -74,11 +149,15 @@ jobs:
             fi
             # The status keeps the name deploy/preview, which is read by name;
             # what a person reads says feature environment.
-            ENVIRONMENT=preview; LABEL="feature environment"
+            ENVIRONMENT=preview; LABEL="feature environment"; RAILWAY_NAME=$NAME
             [ -n "$URL" ] || echo "::notice::feature/$NAME has no .railway-url (no feature environment requested, or not published yet); nothing to verify."
           else
-            if [ "$REF_NAME" = main ]; then ENVIRONMENT=production; KEY=production-url; else ENVIRONMENT=preprod; KEY=preprod-url; fi
-            LABEL=$ENVIRONMENT
+            case "$REF_NAME" in
+              main) ENVIRONMENT=production; KEY=production-url ;;
+              preprod) ENVIRONMENT=preprod; KEY=preprod-url ;;
+              *) echo "::notice::$REF_NAME deploys to no environment; nothing to verify."; exit 0 ;;
+            esac
+            LABEL=$ENVIRONMENT; RAILWAY_NAME=$ENVIRONMENT
             URL=$(git log --format=%B | sed -n "s/^$KEY: *//p" | head -n1 | tr -d '[:space:]')
             SHA="$PUSHED_SHA"
             [ -n "$URL" ] || echo "::notice::No $KEY line in this repository's history (Railway bootstrap not finished); nothing to verify."
@@ -95,6 +174,7 @@ jobs:
             echo "sha=$SHA"
             echo "environment=$ENVIRONMENT"
             echo "label=$LABEL"
+            echo "railway_name=$RAILWAY_NAME"
           } >> "$GITHUB_OUTPUT"
 
       - name: Mark the check pending
@@ -117,15 +197,45 @@ jobs:
           URL: ${{ steps.target.outputs.url }}
           ENVIRONMENT: ${{ steps.target.outputs.environment }}
           LABEL: ${{ steps.target.outputs.label }}
+          RAILWAY_NAME: ${{ steps.target.outputs.railway_name }}
+          RAILWAY_ACCOUNT_TOKEN: ${{ secrets.RAILWAY_ACCOUNT_TOKEN }}
+          RAILWAY_PROJECT_ID: ${{ secrets.RAILWAY_PROJECT_ID }}
         run: |
-          RESULT=$(bash .claude/scripts/verify-deploy.sh "$URL" "$SHA" | head -n1)
+          RESULT=$(bash .claude/scripts/verify-deploy.sh "$URL" "$SHA" "$RAILWAY_NAME" | head -n1)
           echo "$RESULT"
           case "$RESULT" in
-            deploy-verified:*|deploy-equivalent:*) STATE=success ;;
+            deploy-verified:*|deploy-equivalent:*)
+              STATE=success
+              # Serving the right code is half of it. A deployment that did not
+              # start with the project's own command ran no migrations, and
+              # looks exactly as healthy.
+              STARTED=0
+              # A feature environment was forked from preprod, so a command of
+              # preprod's file counts as the file's there, and only there.
+              HISTORY=()
+              case "$ENVIRONMENT" in production|preprod) ;; *) HISTORY+=(--history=origin/preprod) ;; esac
+              node .claude/scripts/railway-settings.mjs started --environment="$RAILWAY_NAME" --commit="$SHA" --ref="$SHA" "${HISTORY[@]}" --wait=240 || STARTED=$?
+              case "$STARTED" in
+                0) ;;
+                10)
+                  STATE=failure
+                  RESULT="Live without its start command, so its migrations did not run. ${RESULT#*: }"
+                  ;;
+                11)
+                  echo "::warning::$LABEL: it started with the command set on the Railway service itself, not the one in railway.json. Check that it runs the migrations, or clear it in the dashboard to let the file decide."
+                  RESULT="$RESULT (the service's own start command)"
+                  ;;
+                # Every other code, a script this branch does not have included.
+                *)
+                  echo "::warning::$LABEL: it could not be confirmed that the deployment started with the command in railway.json, so not that its migrations ran."
+                  RESULT="$RESULT (start command not confirmed)"
+                  ;;
+              esac
+              ;;
             *) STATE=failure ;;
           esac
           # A status description is capped at 140 characters.
           gh api -X POST "repos/${{ github.repository }}/statuses/$SHA" \
             -f state="$STATE" -f context="deploy/$ENVIRONMENT" \
             -f description="${RESULT:0:139}" -f target_url="$URL" >/dev/null
-          [ "$STATE" = success ] || echo "::warning::$LABEL at $URL is not serving ${SHA:0:7}: $RESULT"
+          [ "$STATE" = success ] || echo "::warning::$LABEL at $URL, expected ${SHA:0:7}: $RESULT"

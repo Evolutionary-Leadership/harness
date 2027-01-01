@@ -304,8 +304,8 @@ yet created `feature/<slug>`.
 
 **Nothing here blocks anything.** An overlap is reported to a person, in the
 closing block and in the feature context, never to a gate; a missing branch,
-a dead network, an absent tool or a malformed record is one warning line.
-Only the change-key mint fails closed: a guessed key welds two changes.
+a dead network or a malformed record is one warning line. Only the change-key
+mint (`claim.sh key`, answered by `claim-grant.yml`; no GitHub tool) fails closed.
 
 ### The gate run record
 

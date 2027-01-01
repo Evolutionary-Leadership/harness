@@ -85,7 +85,9 @@ point at `localhost`.
 
 ## The deploy chain
 
-`railway.json`'s `startCommand`, in order:
+`railway.json`'s `startCommand`, in order. Railway does not read that file itself;
+the harness's workflows put its values on the service, so edit the file and not the
+dashboard (`railway-environments.md` beside this doc has the mechanism):
 
 ```
 npm run db:migrate && if [ "$SEED_DATA" = "true" ]; then npm run seed; fi && npm run start
@@ -96,6 +98,12 @@ Railpack builds it; there is no Dockerfile. The shell gate and the seed's own
 deploy entirely on production, and the in-script check means nothing can seed by
 accident when invoked another way. A failing seed stops the chain rather than being
 swallowed.
+
+**A deploy that lost this chain does not go live.** Without a start command the builder
+runs `npm start`, which is `next start` alone: every page renders and the database is
+behind the code. So `healthcheckPath` names `/api/health`, which answers 503 while a
+migration this build ships is not applied, and Railway keeps the previous deployment
+serving until it gets a 200.
 
 ## Variables Railway injects
 

@@ -1,0 +1,35 @@
+name: Answer a claim
+
+# The other half of claim.sh: a session asks for a change key, a
+# decision-record number or the sweep of a stale record with a commit under
+# .harness/claims/ on its own claude/ branch, and this answers on the
+# coordination branch. A session needs no write to coordination, so no GitHub
+# tool by any particular name. The path is ignored by
+# claude-to-feature-branch.yml and feature-branch-checks.yml, so a push that
+# carries only a request starts this and nothing else.
+on:
+  push:
+    branches: ['claude/**']
+    paths:
+      - '.harness/claims/**'
+
+concurrency:
+  # One session at a time, in push order. Sessions on different branches race
+  # on coordination, where a refused push recomputes the number.
+  group: claim-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  grant:
+    if: github.event.deleted != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Answer the open requests on coordination
+        env:
+          JOB_BRANCH: ${{ github.ref_name }}
+        run: bash .claude/scripts/claim-grant.sh

@@ -164,6 +164,19 @@ jobs:
             return 0
           }
 
+          # Put the deploy settings of railway.json on the app service in one
+          # environment, and deploy the given commit when its deployment did
+          # not start with them. A new service cannot read that file at all,
+          # so without this its first deploy runs `npm start` and no
+          # migrations. A failure is a warning here and not the end of the
+          # bootstrap: verify-deploy.yml does the same on the cleanup commit's
+          # own push, minutes later.
+          put_deploy_settings() {
+            RAILWAY_PROJECT_ID="$PROJECT_ID" node "$GITHUB_WORKSPACE/.claude/scripts/railway-settings.mjs" \
+              apply --environment="$1" --commit="$2" \
+              || echo "::warning::The deploy settings of railway.json did not all land on $1. The push that ends this bootstrap tries again; if that run is red too, set them in the Railway dashboard."
+          }
+
           echo "=== Step 0: Read the bootstrap sentinel ==="
           # /setup writes .harness-bootstrap with the timestamp on line 1 and
           # its foundation answer on line 2. That marker is a PARSED CONTRACT
@@ -747,6 +760,9 @@ jobs:
             echo "Pinned app service region to $SERVICE_REGION (production)"
           fi
 
+          # Before the fork in Step 6, so preprod is born with them.
+          put_deploy_settings production "$(git ls-remote origin refs/heads/main | cut -f1)"
+
           # Verify the source binding stuck. If it didn't, surface a clear
           # warning rather than letting the user discover it later via the
           # "GitHub Repo not found" dashboard error.
@@ -793,6 +809,7 @@ jobs:
               echo "Pinned Postgres region to $SERVICE_REGION (preprod)"
             fi
           fi
+          put_deploy_settings preprod "$(git ls-remote origin refs/heads/preprod | cut -f1)"
 
           echo ""
           echo "=== Step 6b: Wire DATABASE_URL to app service (preprod) ==="

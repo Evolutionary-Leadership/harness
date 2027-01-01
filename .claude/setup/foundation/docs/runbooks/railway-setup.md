@@ -25,4 +25,15 @@ Set by hand, once per environment. Generate every secret with `openssl rand -bas
 | `SHOW_DEMO_LOGIN` | `true` |
 | `BETTER_AUTH_URL` | leave unset (a literal here clones into every feature environment and breaks its sign in) |
 
+## Deploy settings
+
+Nothing to set by hand: the harness puts `railway.json` on the service of every environment. Look here when a deploy misbehaves, under Settings of the app service, and change the file, not the dashboard: a value set in the dashboard stays there, and from then on the file does not decide it.
+
+| Setting | Value | Without it |
+|---|---|---|
+| Custom Start Command | `deploy.startCommand` in `railway.json` | The builder runs `npm start`: no migrations, no seed |
+| Healthcheck Path | `/api/health` | A deployment takes traffic before it is known to work |
+| Watch Paths | `build.watchPatterns` | Every push deploys, also one that only touches docs |
+| Restart Policy | On failure, 10 retries | Railway's default |
+
 **Feature environments need ZERO setup**: they clone preprod, where every value is either a reference variable that re-resolves against their own Postgres or a literal correct everywhere, and `BETTER_AUTH_URL` is unset so each falls back to its own Railway domain. Reasoning: [../architecture/configuration.md](../architecture/configuration.md).

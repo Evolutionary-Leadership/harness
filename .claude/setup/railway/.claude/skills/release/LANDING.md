@@ -28,21 +28,31 @@ files (one-time use)`), which `.claude/HARNESS.md` defines as a contract
 parsed by line key:
 
     PROD_URL=$(git log origin/preprod --format=%B | sed -n 's/^production-url: *//p' | head -1)
-    bash .claude/scripts/verify-deploy.sh "$PROD_URL" "$(git rev-parse origin/main)"
+    bash .claude/scripts/verify-deploy.sh "$PROD_URL" "$(git rev-parse origin/main)" production
 
 Three verdicts, and only one of them stops:
 
 - `deploy-verified:` continues. Production serves the release.
-- `deploy-equivalent:` continues, and **is reported as what it is**: no
-  watched path differs between the sha production serves and the release sha,
-  so no deploy was due and production already serves the same build
+- `deploy-equivalent:` continues, and **is reported as what it is**: no path
+  Railway watches differs between the sha production serves and the release
+  sha, so no deploy was due and production already serves the same build
   (`docs/architecture/railway-environments.md` owns why). Name both shas and
   say no deploy was expected, so a reader never has to wonder why "verified"
-  names a sha that is not the release. Without this verdict every docs-only
-  release polls out on `deploy-pending:` and strands its work item open.
+  names a sha that is not the release.
 - `deploy-pending:` stops this step, per "When production does not confirm"
-  below; `serving:` naming an older sha means the previous version is still
-  up.
+  below; `serving=` naming an older sha means the previous version is still
+  up. `reason=watch-paths-unseen` means this session could not see which paths
+  Railway watches, nor the answer of the one that can: read the commit status
+  `deploy/production` on the release commit (`gh api
+  repos/<owner>/<repo>/commits/<sha>/status`, or this session's GitHub tool).
+  A success starting with `deploy-equivalent:` is this same verdict; anything
+  else stays pending.
+
+Then read that status once in every case, for its other half: **a red
+`deploy/production` that says the migrations did not run stops this step**,
+whatever the verifier said. The right code is live on a database nobody
+migrated. Close nothing, say so first, and point at the start command on the
+Railway service.
 
 Never reason about equivalence yourself: the verifier decides it, and it is
 `deploy-pending:` whenever it cannot. A skill that talks itself past a pending

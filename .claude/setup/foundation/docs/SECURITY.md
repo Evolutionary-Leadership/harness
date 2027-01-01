@@ -106,6 +106,7 @@ not a real limiter.
 
 | Gap | Note |
 |---|---|
+| `/api/health` answers without a session | Railway asks it with none. It says whether the database is reachable and migrated, in two fixed words, and never which migration or which error |
 | No password reset | A locked-out user needs manual intervention |
 | No email verification | Any syntactically valid address can register when signup is open |
 | No CSRF token beyond Better Auth's origin check | Trusted origins are the union of the configured URL and the Railway domain; an empty union must OMIT the key, since `trustedOrigins: []` replaces the defaults and breaks every sign in |

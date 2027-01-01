@@ -7,6 +7,7 @@ sources:
   - src/server/tx.ts
   - src/app/notes/actions.ts
   - src/app/api/auth/[...all]/route.ts
+  - src/app/api/health/route.ts
 ---
 
 # Server layers
@@ -110,6 +111,12 @@ Server Actions:
 | `deleteNoteAction` | `id` | `{ id }` |
 | `moveNoteAction` | `id`, `notebookId`, `toIndex` | `NoteView[]` (the new order) |
 
-Route handlers: `src/app/api/auth/[...all]/route.ts` only, which forwards `GET` and
-`POST` to Better Auth. Handlers are built per request, never at module scope, since
-`next build` evaluates route modules with no `DATABASE_URL`.
+Route handlers:
+
+| Route | File | Answers |
+|---|---|---|
+| `GET`, `POST` `/api/auth/*` | `src/app/api/auth/[...all]/route.ts` | Forwards to Better Auth |
+| `GET` `/api/health` | `src/app/api/health/route.ts` | 200 when every migration this build ships is applied, else 503 with `migrations_pending` or `database_unreachable`. Railway's health check: no traffic reaches a deployment before its 200 |
+
+Handlers are built per request, never at module scope, since `next build` evaluates
+route modules with no `DATABASE_URL`.

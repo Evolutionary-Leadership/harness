@@ -9,6 +9,9 @@ on:
       # A journey-only push is journey-sync.yml's alone: the record reaches
       # feature/<name> with the next push that carries anything else.
       - '.harness/journey/**'
+      # A claim is claim-grant.yml's alone, and the key it asks for is what
+      # names the feature branch, so none may be created for it.
+      - '.harness/claims/**'
 
 concurrency:
   group: feature-${{ github.ref_name }}

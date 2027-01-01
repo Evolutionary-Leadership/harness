@@ -138,7 +138,10 @@ jobs:
         if: steps.feature.outputs.preview == 'yes' && env.RAILWAY_ACCOUNT_TOKEN != '' && env.RAILWAY_PROJECT_ID != ''
         with:
           ref: ${{ steps.feature.outputs.branch }}
-          fetch-depth: 1
+          # The history of railway.json is what tells a deploy setting of the
+          # harness's from one of the project's own (railway-settings.mjs).
+          fetch-depth: 0
+          filter: blob:none
 
       - name: Create Railway environment and connect branch
         if: steps.check.outputs.exists != 'true' && steps.feature.outputs.preview == 'yes' && env.RAILWAY_ACCOUNT_TOKEN != '' && env.RAILWAY_PROJECT_ID != ''
@@ -605,6 +608,32 @@ jobs:
             echo "Redeployed app service so the new region takes effect."
           fi
 
+      - name: Put this branch's deploy settings on the service
+        # Railway stops reading railway.json on 2027-01-01, so its values have
+        # to be on the service: the start command that runs the migrations,
+        # the watch paths, the health check, the restart policy. A fork carries
+        # what preprod's service has, and this adds what this branch's own
+        # railway.json says differently. Always runs when secrets are present,
+        # like the heal steps around it: it writes only what differs, and
+        # deploys again only when the newest deployment did not start with the
+        # wanted command. A failure is an annotation and not the end of the
+        # job, so the URL below is still published; the verification that
+        # follows turns the commit status red when the command is missing.
+        if: steps.feature.outputs.preview == 'yes' && env.RAILWAY_ACCOUNT_TOKEN != '' && env.RAILWAY_PROJECT_ID != ''
+        continue-on-error: true
+        run: |
+          if [ ! -f .claude/scripts/railway-settings.mjs ]; then
+            echo "::warning::This branch predates railway-settings.mjs, so its deploy settings were not put on the service. Merge preprod into it."
+            exit 0
+          fi
+          # The fork holds what preprod's file asks for. What this branch does
+          # not ask for goes: a health check on a route it does not have yet
+          # would keep it from ever going live.
+          # What only preprod's own service has, set there by hand, stays.
+          git fetch -q origin +refs/heads/preprod:refs/remotes/origin/preprod || true
+          node .claude/scripts/railway-settings.mjs apply --environment="${{ steps.feature.outputs.name }}" \
+            --commit="$(git rev-parse HEAD)" --history=origin/preprod
+
       - name: Apply this feature's own variables
         # Railway forks every feature environment from preprod, variables
         # included, and a session holds no Railway credential, so a value
@@ -939,6 +968,8 @@ jobs:
       contents: read
       statuses: write
     uses: ./.github/workflows/verify-deploy.yml
+    # For the watch paths and the start command, which only Railway can tell.
+    secrets: inherit
     with:
       head_branch: ${{ github.event.workflow_run.head_branch }}
       head_sha: ${{ github.event.workflow_run.head_sha }}

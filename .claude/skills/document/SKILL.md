@@ -2,7 +2,7 @@
 name: document
 description: Write or repair project documentation under the AI-native docs standard. Use for "write an ADR", "check the docs", "where does this go", or when the user invokes /document.
 argument-hint: "[adr <title> | check | <topic to document>]"
-allowed-tools: Bash(git *), Bash(bash .claude/scripts/coordination.sh *), Bash(node scripts/check-docs.mjs*), Bash(python3 scripts/check-docs.py*), Read, Write, Edit, Glob, Grep, mcp__github__create_or_update_file
+allowed-tools: Bash(git *), Bash(bash .claude/scripts/claim.sh *), Bash(bash .claude/scripts/coordination.sh *), Bash(node scripts/check-docs.mjs*), Bash(python3 scripts/check-docs.py*), Read, Write, Edit, Glob, Grep
 ---
 
 # Document
@@ -34,44 +34,28 @@ Offer to scaffold it: `docs/README.md`, `docs/GLOSSARY.md`,
    same `preprod` tip otherwise compute the same number, and because the
    filenames differ git merges both without a conflict.
 
-   Read both views and take the successor of the higher one:
+       bash .claude/scripts/claim.sh adr "<the ADR title>"
+
+   It prints the number, and running it again after that claims another. One
+   call, under a minute, no GitHub tool. It asks with a commit on this
+   session's `claude/` branch, and `claim-grant.yml` reserves the successor
+   of every number on `preprod` and every number claimed, as
+   `claims/adr/<NUMBER>.md` on the `coordination` branch, with the title, the
+   feature slug and the branch as provenance. `preprod` is the source of
+   truth and that branch a cache over it, so a lost branch can never re-issue
+   a number that already landed. The title is written once and never
+   refreshed.
+
+   **On exit 1 no number was reserved. Do not stop.** Take the local answer,
+   warn the user in one clear line that the number is unclaimed and may
+   collide, and carry on:
 
        ON_PREPROD=$(bash .claude/scripts/coordination.sh adr-numbers-on-preprod)
        CLAIMED=$(bash .claude/scripts/coordination.sh list adr)
        NUMBER=$(bash .claude/scripts/coordination.sh next-adr "$ON_PREPROD" "$CLAIMED")
 
-   `preprod` is the source of truth and the coordination branch is a cache over
-   it, so a lost branch can never re-issue a number that already landed.
-
-   Then write `claims/adr/<NUMBER>.md` on the `coordination` branch with the
-   GitHub contents API (`mcp__github__create_or_update_file`, branch
-   `coordination`, **no `sha` argument**). Omitting the sha is what makes
-   this a reservation: the call fails when the path already exists, and that
-   failure is the compare-and-swap.
-
-   Body:
-
-       ---
-       number: "<NUMBER>"
-       title: <the ADR title>
-       claimed_by: <feature slug from .harness-feature, or "none">
-       branch: <the feature branch, or "none">
-       author: <git config user.email>
-       claimed_at: <ISO 8601 UTC>
-       state: claimed
-       ---
-
-   The title is written once and never refreshed. `claimed_by` is provenance:
-   it is what says where the reservation came from.
-
-   **On a failed write, re-read and retry with the next number, at most five
-   times.** Report which numbers were taken and by which feature.
-
-   **If the branch cannot be read or written at all** (no network, no branch,
-   no MCP tool), do not stop. Take `next-adr`'s answer, warn the user in one
-   clear line that the number is unclaimed and may collide, and carry on. The
-   guarantee does not live here: `check-docs.mjs` fails the merge gate on a
-   duplicated number, and it runs against the merged tree.
+   The guarantee does not live here: `check-docs.mjs` fails the merge gate on
+   a duplicated number, and it runs against the merged tree.
 
 2. Slugify the title: lowercase, kebab-case, no stop words to pad it. The
    filename is `docs/decisions/NNNN-<slug>.md`.

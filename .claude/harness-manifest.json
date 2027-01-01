@@ -123,6 +123,16 @@
       "variant": "both"
     },
     {
+      "path": ".claude/scripts/claim-grant.sh",
+      "class": "managed",
+      "variant": "both"
+    },
+    {
+      "path": ".claude/scripts/claim.sh",
+      "class": "managed",
+      "variant": "both"
+    },
+    {
       "path": ".claude/scripts/cockpit.sh",
       "class": "managed",
       "variant": "both"
@@ -161,6 +171,11 @@
       "path": ".claude/scripts/project-root.sh",
       "class": "managed",
       "variant": "both"
+    },
+    {
+      "path": ".claude/scripts/railway-settings.mjs",
+      "class": "managed",
+      "variant": "railway"
     },
     {
       "path": ".claude/scripts/registry.sh",
@@ -445,6 +460,11 @@
     {
       "path": ".github/dependabot.yml",
       "class": "config",
+      "variant": "both"
+    },
+    {
+      "path": ".github/workflows/claim-grant.yml",
+      "class": "managed",
       "variant": "both"
     },
     {

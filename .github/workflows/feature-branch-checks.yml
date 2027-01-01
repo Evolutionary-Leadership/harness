@@ -29,6 +29,8 @@ on:
       # Journey records (journey.sh): journey-sync.yml mirrors them onto
       # coordination; they change nothing a check would see.
       - '.harness/journey/**'
+      # Claims (claim.sh): claim-grant.yml answers them on coordination.
+      - '.harness/claims/**'
   pull_request:
     branches: [preprod, main]
 

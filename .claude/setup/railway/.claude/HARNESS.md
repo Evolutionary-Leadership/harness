@@ -226,7 +226,19 @@ environment); read it before touching any of them. What every session must know:
   after every push to it, production after every push to `main`. It runs
   `verify-deploy.sh` and sets a `deploy/preview`, `deploy/preprod` or
   `deploy/production` commit status on the commit that should be serving.
-  The status is information, never a merge gate.
+  The status is information, never a merge gate. It is red too when the app
+  is live but its deployment did not start with the project's own start
+  command: then its migrations did not run.
+- **`railway.json` is yours to edit, and the harness puts it on the service.**
+  Railway stops reading that file on 2027-01-01, and its values were never on
+  the service. `railway-settings.mjs` writes them there: `verify-deploy.yml`
+  for production (from `main`'s own file) and `preprod` on every push to
+  either branch, and by hand (Run workflow); `feature-branch-railway.yml` for
+  a feature environment. **A value you set on the service yourself stays**, and
+  every run names the difference; clear it in the dashboard to let the file
+  decide. Only an empty setting, Railway's default or a value the file itself
+  once held is written, or cleared when the file drops it. A push that changes a
+  setting deploys twice: once by Railway with the old one, once by the workflow.
 - **Publishing is idempotent by content and self-healing.** The workflow
   rewrites `.railway-url` whenever it does not name the environment it
   resolved, repoints a trigger still aimed at `preprod`, and redeploys; a
@@ -384,8 +396,8 @@ yet created `feature/<slug>`.
 
 **Nothing here blocks anything.** An overlap is reported to a person, in the
 closing block and in the feature context, never to a gate; a missing branch,
-a dead network, an absent tool or a malformed record is one warning line.
-Only the change-key mint fails closed: a guessed key welds two changes.
+a dead network or a malformed record is one warning line. Only the change-key
+mint (`claim.sh key`, answered by `claim-grant.yml`; no GitHub tool) fails closed.
 
 ### The gate run record
 
@@ -493,12 +505,12 @@ by the path itself, in this precedence (the first matching rule wins):
 | Blocked | `.claude/setup/**`, `.claude/skills/setup/**`, `.claude/scripts/setup.sh`, the `harness-preflight.yml` and `harness-railway.yml` workflows, `.harness-bootstrap`, `.harness-preflight` | Never written: one-shot machinery that must never re-arm |
 | Blocked | `README.md` | Never written: the template's README is not your project's |
 | Stamp | `.harness-version` | Only the `version:` line moves; every other field survives |
-| Config | `.claude/settings.json`, `.github/dependabot.yml`, `railway.json`, `.env.example` | Merged, never copied over: new keys are added, values you set are kept, a differing list is put to you; an old spelling of a hook command the harness ships is replaced in place |
+| Config | `.claude/settings.json`, `.github/dependabot.yml`, `railway.json`, `.env.example` | Merged, never copied over: new keys are added, values you set are kept, a differing list is put to you, and so is any new key of `railway.json`; an old spelling of a hook command the harness ships is replaced in place |
 | Starter (app) | `server.js`, `package.json`, `.gitignore`, `LICENSE`, `NOTICE` | Created only when missing, per file; never overwritten, never recreated once you delete it |
 | Starter (docs) | `docs/**`, `scripts/**` | Same write-once rule; a partial `docs/` tree gets only its missing pieces |
 | Managed (named) | `scripts/check-spec.mjs`, `gate-run.mjs`, `judge-plan.mjs`, `retrieval.mjs`, `spec-test-claims.mjs` (the spec loop, inert while `spec_product` is unset) and `scripts/strip-em-dash.sh` (the em-dash hook's helper) | Named exceptions to the starter prefix: replaced, so a fix reaches you |
 | Managed (workflows) | The `.github/workflows/*.yml` the harness ships, including `feature-branch-railway.yml`, `feature-branch-cleanup.yml` and the Railway overrides of the shared ones | Replaced with the target version's content |
-| Managed (`.claude/`) | `hooks/` (including `post-push-railway-url.sh`), `skills/`, `scripts/` (including `get-railway-url.sh`, `verify-deploy.sh`), `agents/`, `HARNESS.md`, `JOURNEY.md`, `SPEC-LOOP.md`, `journey-bindings.json`, `harness-manifest.json` | Replaced. Do not edit; your changes are overwritten |
+| Managed (`.claude/`) | `hooks/` (including `post-push-railway-url.sh`), `skills/`, `scripts/` (including `get-railway-url.sh`, `verify-deploy.sh`, `railway-settings.mjs`), `agents/`, `HARNESS.md`, `JOURNEY.md`, `SPEC-LOOP.md`, `journey-bindings.json`, `harness-manifest.json` | Replaced. Do not edit; your changes are overwritten |
 | Project-owned | Everything the harness never shipped: `CLAUDE.md`, your application code, skills and agents you added | Never touched |
 
 Retired harness files are removed only inside the managed `.claude/` trees
@@ -515,8 +527,10 @@ starting points: `.claude/settings.json` (add hooks and permissions beside
 the harness ones; keep or raise its `env` block, `API_TIMEOUT_MS=600000` and
 `CLAUDE_CODE_MAX_RETRIES=5`, the retry envelope against stream idle timeouts),
 `.github/dependabot.yml` (add your package ecosystems) and `railway.json`
-(build and start commands, restart policy, `watchPatterns`; to build with a
-`Dockerfile`, set `build.builder` to `DOCKERFILE` and `build.dockerfilePath`).
+(build and start commands, health check, restart policy, `watchPatterns`; to
+build with a `Dockerfile`, set `build.builder` to `DOCKERFILE` and
+`build.dockerfilePath`). Its values go live on the service, so a
+`healthcheckPath` must be a route your app answers with 200.
 This variant also ships a write-once Node + Express "it works" app
 (`server.js`, `package.json`, `.gitignore`) so the pipeline has something to
 deploy on the first push, plus one filled-in reference doc,

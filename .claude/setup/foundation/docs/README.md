@@ -66,7 +66,7 @@ silently, while the front-matter copy is enforced by `check-docs`.
 | [data-model.md](./architecture/data-model.md) | Tables, indexes, migrations, the two postgres-js traps, client lifecycle, seeding |
 | [configuration.md](./architecture/configuration.md) | Env schema, the per-environment matrix, reference-vs-literal cloning, trusted origins, the deploy chain |
 | [stack.md](./architecture/stack.md) | Every runtime, tool and package version, the pins below latest with their recheck commands, the known advisories (checked against `package.json` by `check:docs`) |
-| [railway-environments.md](./architecture/railway-environments.md) | Per-environment Postgres, object-storage bucket, app service, and how the URL of a feature environment is published |
+| [railway-environments.md](./architecture/railway-environments.md) | Per-environment Postgres, object-storage bucket, app service and its deploy settings, and how the URL of a feature environment is published |
 
 ### Decisions (ADRs)
 
@@ -96,7 +96,7 @@ Start from [TEMPLATE.md](./runbooks/TEMPLATE.md).
 
 | Runbook | When you need it |
 |---|---|
-| [railway-setup.md](./runbooks/railway-setup.md) | Wiring the Railway environment variables by hand, once per environment |
+| [railway-setup.md](./runbooks/railway-setup.md) | Wiring the Railway environment variables by hand, once per environment, and what the deploy settings on the service should read |
 
 ### Historical
 

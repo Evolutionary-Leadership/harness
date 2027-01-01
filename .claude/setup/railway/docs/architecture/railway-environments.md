@@ -6,6 +6,7 @@
 sources:
   - .github/workflows/feature-branch-railway.yml
   - .github/workflows/feature-merge-cleanup.yml
+  - .github/workflows/verify-deploy.yml
   - railway.json
 ---
 
@@ -43,6 +44,51 @@ environment, all isolated.
 - **A merge to preprod does not provision.** `/to-preprod`'s push is skipped by
   the provisioning workflow, because that push is a teardown.
 
+## Deploy settings
+
+`railway.json` holds how the app is deployed: the start command that runs the
+migrations, the watch paths, the health check, the restart policy. **Edit the
+file; the harness puts it on the service.** Railway read it by itself until
+2027-01-01 and does not any more, and its values were never on the service,
+only in the file.
+
+| Environment | Its settings come from | Written by |
+|---|---|---|
+| production | `railway.json` on `main` | `verify-deploy.yml`, on every push to `main` and to `preprod` |
+| preprod | `railway.json` on `preprod` | `verify-deploy.yml`, the same runs |
+| feature | `railway.json` on the feature branch, over what the fork of preprod's service carried | `feature-branch-railway.yml`, on every provisioning run |
+
+- **A value somebody set on the service by hand stays.** The run says which
+  settings differ from the file, every time, until one of the two gives way:
+  clear it in the Railway dashboard and the file decides, or put the same value
+  in the file.
+- What the run does write is a setting that is empty, one that has Railway's own
+  default, and one that still holds a value `railway.json` had in an earlier
+  commit. A setting you take out of the file, or set to `null`, is cleared by the
+  same rule.
+- `environments.<name>` in the file overrides the top level for that
+  environment, as Railway did it.
+- **A setting takes effect with the next deploy, and the workflow starts it**:
+  when the newest deployment runs with other settings it deploys the pushed
+  commit again. A push that changes a setting therefore deploys twice, first
+  with the old one. Watch paths need no deploy; they count from the next push.
+- The settings go to the service that builds from this repository. When there
+  are several, the run says so and changes nothing: set those by hand.
+- To write them at once, run "Verify Railway deploy" by hand in the Actions
+  tab. It needs the secrets `RAILWAY_ACCOUNT_TOKEN` and `RAILWAY_PROJECT_ID`;
+  without them the run warns and changes nothing.
+- `healthcheckPath` must be a route that answers 200, or no deploy goes live.
+  The starter app sets none: `/healthz` is its own, and your app may not have
+  it.
+
+**How you see that the migrations did not run.** After each deploy the
+workflow asks Railway which command the serving deployment started with. When
+it is not the one in `railway.json`, the commit status (`deploy/preview`,
+`deploy/preprod` or `deploy/production`) is red and says so, however healthy
+the site looks. When Railway does not say, the status carries "start command
+not confirmed". When it was a command somebody set on the service, it carries
+"the service's own start command": check that it migrates.
+
 ## Database
 
 Every Railway environment (production, preprod, and each feature branch) gets
@@ -51,9 +97,12 @@ is automatically wired to the app service via a Railway reference variable
 (`${{Postgres.DATABASE_URL}}`). Your app just reads `DATABASE_URL`, so no
 manual connection string configuration needed.
 
-**Migrations:** Database migrations run automatically on deploy via the
-`railway.json` startCommand. It detects your ORM (Drizzle or Prisma) and
-runs the appropriate migration command before starting the app. Each feature
+**Migrations:** Database migrations run automatically on deploy, in the start
+command `railway.json` sets ("Deploy settings", above). It detects your ORM
+(Drizzle or Prisma) and runs the appropriate migration command before starting
+the app; a migration that fails stops the start, so the deploy fails with it.
+Chain with `&&` or `|| exit 1` when you write your own: after a `;` the app
+starts on a database that was not migrated. Each feature
 environment starts with an empty database, so all migrations run from
 scratch. Preprod and production only run new (pending) migrations.
 
@@ -218,8 +267,20 @@ bash .claude/scripts/verify-deploy.sh
 It polls the URL for the `x-harness: live` and `x-harness-sha` response
 headers and matches the sha against the tip of `feature/<name>` (the
 Action's merge commit is what deploys, never your local HEAD), for up
-to 8 minutes. It prints `deploy-verified:` or `deploy-pending:` and
-always exits 0. The headers come from the app itself (starter:
+to 8 minutes. It always exits 0 and prints one of three lines:
+
+| Line | Means |
+|---|---|
+| `deploy-verified:` | The environment serves the expected commit |
+| `deploy-equivalent:` | It serves an older commit, and no path Railway watches differs between the two, so no deploy was due |
+| `deploy-pending:` | Neither. `reason=not-live`: the deploy is still to come. `reason=watch-paths-unseen`: whether one is due could not be seen from here |
+
+"Equivalent" rests on the watch paths Railway holds, never on the ones in
+`railway.json`. Only a workflow has the token to ask for them, so a session
+takes the answer from the commit status `verify-deploy.yml` left, and says
+pending when there is none.
+
+The headers come from the app itself (starter:
 `server.js` middleware; foundation: `next.config.ts` `headers()`);
 **keep them when you replace the starter with your real app**, or
 deploy verification degrades to "could not confirm".

@@ -21,7 +21,9 @@ SHA. These three files are **write-once**: `/harness-upgrade` never overwrites
 or recreates them. Build your real app by editing `server.js` (keep the
 `x-harness` response headers, which `verify-deploy.sh` reads), or delete all
 three and update `railway.json`'s `startCommand` and `watchPatterns` for
-another runtime.
+another runtime. Railway stops reading that file on 2027-01-01;
+`verify-deploy.yml` puts its values on the service, on every push to `preprod`
+and `main`, so edit the file and not the dashboard.
 
 ## Documentation model
 

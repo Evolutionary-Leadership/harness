@@ -59,7 +59,8 @@ usage: journey.sh <command> [args]
                             Capture: the rendered record becomes the journey
                             file, committed and pushed like a phase.
 
-  retire                    Stage the journey file's deletion, for the
+  retire                    Stage the journey file's deletion, and that of
+                            any unanswered claim request, for the
                             /to-preprod signal commit to carry; its push is
                             what removes the coordination record.
 
@@ -255,6 +256,9 @@ cmd_declare() {
 }
 
 cmd_retire() {
+  # A claim nobody answered leaves its request on the branch so it can be
+  # asked again; past the merge nobody will (claim.sh).
+  git rm -q -r -f --ignore-unmatch -- .harness/claims >/dev/null 2>&1 || true
   slug_and_branch || return 0
   if [ ! -f "$JOURNEY_FILE" ] && ! git ls-files --error-unmatch -- "$JOURNEY_FILE" >/dev/null 2>&1; then
     say "no $JOURNEY_FILE on this branch; a coordination record, if any, is swept by the next /feature session"

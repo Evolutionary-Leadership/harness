@@ -202,7 +202,8 @@ classifications are the contracts the upgrade exists to keep:
 - **Config** files (`.claude/settings.json`, `.github/dependabot.yml`,
   `railway.json`, `.env.example`) arrive as defaults a project extends.
   An update entry for one carries `merge: true`: merge it, never copy over
-  it, or you silently drop the entries the project added. An entry carrying
+  it, or you silently drop the entries the project added. A new key in
+  `railway.json` is a question first, see step 7. An entry carrying
   `merge: "superseded"` instead is one the project has diverged from
   **on purpose**, and merging it changes nothing: see step 7.
 - **Write-once** files are created only when missing, per file, and are
@@ -447,6 +448,14 @@ project has and the target does not.
 > right one: the project chose it later, and with knowledge of its own
 > stack that the template does not have. The one exception is a value the
 > project never chose: a hook command of the harness's own, next.
+
+**`railway.json` takes no new key without a question.** Its values do not stay
+in the file: `verify-deploy.yml` puts them on the project's Railway service,
+in production too. A health check path this project does not serve, or a
+restart policy it left out on purpose, would go live with the next deploy. So
+where its entry carries `newKeys`, show each with the value the template
+gives it and what it would do on the service, and add only what the user
+takes. A key they decline comes back in the next plan; that is expected.
 
 **Anything carrying `replaceCommands`**, whichever `merge` value it has: the
 harness respelled a hook command it ships, and the old spelling has a fault

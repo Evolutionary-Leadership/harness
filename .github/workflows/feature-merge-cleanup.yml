@@ -41,8 +41,10 @@ jobs:
           for FILE in ".harness/feature-context/${SLUG}.md" ".harness/journey/${SLUG}.md"; do
             [ -f "$FILE" ] && LEFT="$LEFT $FILE"
           done
+          # A claim nobody answered (claim.sh); past the merge nobody will.
+          [ -d .harness/claims ] && LEFT="$LEFT .harness/claims"
           if [ -n "$LEFT" ]; then
-            git rm -q $LEFT
+            git rm -q -r $LEFT
             git commit -m "chore: remove feature context for merged ${SLUG}"
             git push origin preprod \
               || echo "Warning: could not push context cleanup to preprod (branch protection?)."

@@ -5,7 +5,7 @@
     "watchPatterns": ["src/**", "package.json", "package-lock.json", "server.js", "*.ts", "*.js"]
   },
   "deploy": {
-    "startCommand": "[ -f drizzle.config.ts ] && npm run db:migrate; [ -f prisma/schema.prisma ] && npx prisma migrate deploy; node server.js",
+    "startCommand": "if [ -f drizzle.config.ts ]; then npm run db:migrate || exit 1; fi; if [ -f prisma/schema.prisma ]; then npx prisma migrate deploy || exit 1; fi; node server.js",
     "restartPolicyType": "ON_FAILURE",
     "restartPolicyMaxRetries": 10
   }

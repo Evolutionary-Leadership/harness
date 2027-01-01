@@ -165,6 +165,8 @@ jobs:
           | Directory | Holds |
           |---|---|
           | `claims/adr/` | One file per reserved ADR number |
+          | `claims/key/` | One file per change key, naming who asked for it |
+          | `counters/change-key` | The last change key issued, one bare integer |
           | `features/` | One file per in-flight feature (not yet populated) |
 
           ## Reading and writing it
@@ -178,17 +180,19 @@ jobs:
               git fetch origin coordination
               git show origin/coordination:claims/adr/0023.md
 
-          Write it through the GitHub contents API, where a path that already
-          exists fails the call. That failure is the compare-and-swap that makes
-          a reservation safe.
+          A session never writes it. It asks with a commit on its own branch
+          (`.claude/scripts/claim.sh`, `journey.sh`), and a workflow writes the
+          answer here. The workflow's push is the compare-and-swap that makes a
+          reservation safe: refused when another writer was first, then worked
+          out again from the new tip.
           EOF
 
           cat > claims/adr/README.md <<'EOF'
           # ADR number claims
 
           One file per reserved ADR number, named for the number itself, because
-          the filename is what makes the reservation atomic: writing a path that
-          already exists fails, and the loser takes the next number and retries.
+          two reservations of one number can then never both land. A push that
+          lost the race is worked out again and takes the next number.
 
           The candidate number is always:
 

@@ -358,10 +358,11 @@ connected, a spec issue otherwise.
 
 `<PREFIX>-<n>`. The prefix is `change-prefix:`, a cached copy of an immutable
 fact. The number comes from `counters/change-key` on the `coordination`
-branch, one bare integer, advanced by a sha-guarded write through the contents
-API, created at `1` when absent, retried three times, and **fail closed**: a
-key that cannot be minted stops Capture, because a guessed key welds two
-changes together.
+branch, one bare integer. A session asks for the next one with
+`.claude/scripts/claim.sh key`, a commit on its own `claude/` branch, and
+`claim-grant.yml` advances the counter and records who got which key under
+`claims/key/`. It is **fail closed**: a key that cannot be minted stops
+Capture, because a guessed key welds two changes together.
 
 **Keys are unpadded, like the `fr-N` slugs they follow.** The feature name is
 key-first (`mypr-1-<slug>`), so every branch and environment starts with the
