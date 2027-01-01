@@ -65,8 +65,12 @@ only in the file.
   in the file.
 - What the run does write is a setting that is empty, one that has Railway's own
   default, and one that still holds a value `railway.json` had in an earlier
-  commit. A setting you take out of the file, or set to `null`, is cleared by the
-  same rule.
+  commit.
+- **Nothing is taken off production or `preprod`.** A setting you take out of the
+  file, or set to `null`, stays on the service, and every run says so: somebody may
+  have put it there on purpose. Clear it in the Railway dashboard when it has to go.
+  After a rollback that can be a health check the older code does not answer.
+- An environment the Railway project does not have is a warning, not a red run.
 - `environments.<name>` in the file overrides the top level for that
   environment, as Railway did it.
 - **A setting takes effect with the next deploy, and the workflow starts it**:

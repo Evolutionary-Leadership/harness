@@ -245,7 +245,8 @@ environment); read it before touching any of them. What every session must know:
   a feature environment. **A value you set on the service yourself stays**, and
   every run names the difference; clear it in the dashboard to let the file
   decide. Only an empty setting, Railway's default or a value the file itself
-  once held is written, or cleared when the file drops it. A push that changes a
+  once held is written. **Nothing is ever taken off production or `preprod`**:
+  what the file drops stays there, and the run says so. A push that changes a
   setting deploys twice: once by Railway with the old one, once by the workflow.
 - **Publishing is idempotent by content and self-healing.** The workflow
   rewrites `.railway-url` whenever it does not name the environment it

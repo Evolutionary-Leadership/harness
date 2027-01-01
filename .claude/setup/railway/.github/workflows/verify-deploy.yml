@@ -107,7 +107,11 @@ jobs:
             if [ "$REF_NAME" = "$BRANCH" ] || [ "$TIP" = "$GITHUB_SHA" ] || [ "$EVENT" = workflow_dispatch ]; then
               ARGS+=(--commit="$TIP")
             fi
-            node .claude/scripts/railway-settings.mjs apply --environment="$NAME" --ref="$TIP" "${ARGS[@]}" || FAILED=1
+            CODE=0
+            node .claude/scripts/railway-settings.mjs apply --environment="$NAME" --ref="$TIP" "${ARGS[@]}" || CODE=$?
+            # 4: Railway has no such environment. The script says so, and a
+            # project that moved one elsewhere is not red for ever because of it.
+            case "$CODE" in 0|4) ;; *) FAILED=1 ;; esac
           done
           exit "$FAILED"
 
@@ -228,6 +232,10 @@ jobs:
                 11)
                   echo "::warning::$LABEL: it started with the command set on the Railway service itself, not the one in railway.json. Check that it runs the migrations, or clear it in the dashboard to let the file decide."
                   RESULT="$RESULT (the service's own start command)"
+                  ;;
+                4)
+                  echo "::warning::$LABEL: the Railway project has no environment named $RAILWAY_NAME, so it could not be confirmed that its migrations ran. That is as it should be when it runs somewhere else."
+                  RESULT="$RESULT (no such Railway environment; start command not confirmed)"
                   ;;
                 # Every other code, a script this branch does not have included.
                 *)

@@ -18,13 +18,16 @@
 //       the project's own on the service is never overwritten**: only an empty
 //       setting, Railway's default, or a value railway.json itself once held
 //       is ours to change. Anything else stays, and the difference is said.
-//       The same rule clears a setting the file no longer makes, or sets to
-//       `null`: a release taken back must not leave its health check behind.
+//       A setting the file no longer makes, or sets to `null`, is never taken
+//       off production or preprod: somebody may have put the same value there
+//       on purpose. It is said. A fork (--history) is asked to drop it, since
+//       a health check on a route it lacks would keep it from going live.
 //       "Once held" is read from the history of --ref, and of --history, the
 //       branch whose environment this one was forked from, so it needs a
 //       checkout with that history. With --commit, start a deploy
 //       of that commit when the newest deployment runs with other settings.
-//       Exit 1 when a setting did not land.
+//       Exit 1 when a setting did not land, 4 when Railway has no environment
+//       by that name (on the other commands as well).
 //   watch-patterns  --environment=<name>
 //       Print the watch paths Railway holds, one per line. Nothing printed
 //       and exit 0 means it holds none, so every change deploys.
@@ -105,7 +108,12 @@ const cleared = (name) => (name === "watchPatterns" ? [] : null);
 
 export function sameSetting(a, b) {
   const plain = (v) => (v === undefined || v === null || v === "" ? null : typeof v === "string" ? v.trim() : v);
-  const list = (v) => (Array.isArray(v) && v.length > 0 ? v.map(plain) : Array.isArray(v) ? null : plain(v));
+  // A list of nothing but empty strings is an empty one.
+  const list = (v) => {
+    if (!Array.isArray(v)) return plain(v);
+    const filled = v.map(plain).filter((x) => x !== null);
+    return filled.length > 0 ? filled : null;
+  };
   return JSON.stringify(list(a)) === JSON.stringify(list(b));
 }
 
@@ -120,21 +128,25 @@ const DEFAULTS = {
 };
 
 // What to write, what to leave and say, given what the service has and every
-// value the file ever held per setting (`past`, name -> list).
+// value the file ever held per setting (`past`, name -> list). `gone`: what the
+// service still has and the file no longer asks for.
 export function plan({ want, have, past }) {
   const write = {};
   const own = [];
+  const gone = [];
   const free = (name) => sameSetting(have?.[name], null) || (DEFAULTS[name] ?? []).some((v) => sameSetting(v, have[name]));
   const ours = (name) => (past[name] ?? []).some((v) => sameSetting(v, have[name]));
   for (const [name, value] of Object.entries(want)) {
     if (sameSetting(value, have?.[name])) continue;
-    if (free(name) || ours(name)) write[name] = value;
+    if (sameSetting(value, null)) {
+      if (!free(name)) (ours(name) ? gone : own).push(name);
+    } else if (free(name) || ours(name)) write[name] = value;
     else own.push(name);
   }
   for (const name of Object.keys(past)) {
-    if (!(name in want) && !ALWAYS_SET.has(name) && !free(name) && ours(name)) write[name] = cleared(name);
+    if (!(name in want) && !ALWAYS_SET.has(name) && !free(name) && ours(name)) gone.push(name);
   }
-  return { write, own };
+  return { write, own, gone };
 }
 
 // A setting as one deployment ran with it, from the metadata Railway keeps of
@@ -268,11 +280,11 @@ async function apply({ environment, ref, commit, history }) {
   const at = await locate(environment);
   const have = await readInstance(at);
   const past = pastSettings(sources({ environment, ref, history }));
-  const { write, own } = plan({ want, have, past });
+  const { write, own, gone } = plan({ want, have, past });
   if (own.length > 0) {
     say(`::warning::${environment}: the service has its own ${own.join(", ")}, different from railway.json. ${own.length === 1 ? "It was" : "They were"} left as ${own.length === 1 ? "it is" : "they are"}, and that is what deploys use. To let the file decide, clear it in the Railway dashboard and run this workflow again; to keep it, put the same value in railway.json.`);
   }
-  const left = STANDING.filter((name) => !(name in want) && !(name in write) && !sameSetting(have[name], null));
+  const left = STANDING.filter((name) => !(name in want) && !(name in write) && !gone.includes(name) && !sameSetting(have[name], null));
   if (left.length > 0) {
     say(`::notice::${environment}: the service has ${left.join(", ")} and railway.json does not name ${left.length === 1 ? "it" : "them"}; left as it is.`);
   }
@@ -298,7 +310,15 @@ async function apply({ environment, ref, commit, history }) {
   }
   const after = names.length > 0 ? missingSettings(write, await readInstance(at)) : [];
   const landed = names.filter((name) => !after.includes(name));
-  if (landed.length > 0) say(`${environment}: put ${landed.join(", ")} on the service.`);
+  // A fork without it has to be deployed for that to count.
+  const dropped = history ? await drop(at, gone) : [];
+  landed.push(...dropped);
+  const kept = gone.filter((name) => !dropped.includes(name));
+  if (kept.length > 0) {
+    const [it, has] = kept.length === 1 ? ["it", "it has"] : ["them", "they have"];
+    say(`::warning::${environment}: railway.json no longer sets ${kept.join(", ")}, and the service still has ${it}. ${history ? `Railway kept ${it}` : `Nothing is taken off a service from here, because somebody may have set ${it} there on purpose`}. If ${has} to go, clear ${it} in the Railway dashboard; to keep ${it}, put the value back in railway.json.`);
+  }
+  if (landed.length > 0) say(`${environment}: put ${landed.join(", ")} on the service as railway.json has ${landed.length === 1 ? "it" : "them"}.`);
   if (names.length === 0 && own.length === 0) say(`${environment}: the service already has every setting in railway.json (${Object.keys(want).join(", ") || "it makes none"}).`);
   if (after.length > 0) {
     say(`::error::${environment}: ${after.join(", ")} did not land on the service${refused.length ? `: ${refused.join("; ")}` : ""}. ${BY_HAND}`);
@@ -310,6 +330,21 @@ async function apply({ environment, ref, commit, history }) {
   const ruled = Object.fromEntries(Object.entries({ ...want, ...write }).filter(([name]) => !own.includes(name)));
   if (!after.includes("startCommand")) await deployIfNeeded({ at, environment, want: ruled, commit, landed });
   return after.length > 0 ? 1 : 0;
+}
+
+// Ask Railway to take these off a fork, one by one, so that one it refuses does
+// not keep the others. Seen so far: it accepts the request and keeps the value,
+// so what counts is what the service says afterwards. Returns what really went.
+async function drop(at, names) {
+  for (const name of names) {
+    try {
+      await writeSettings(at, { [name]: cleared(name) });
+    } catch (error) {
+      if (!(error instanceof Refused)) throw error;
+    }
+  }
+  const have = names.length > 0 ? await readInstance(at) : {};
+  return names.filter((name) => sameSetting(have[name], null));
 }
 
 const BY_HAND = "Do it by hand: in the Railway dashboard open the app service in this environment, Settings, and copy from railway.json the start command (Custom Start Command), the watch paths, the health check path and the restart policy; then redeploy. Until then a deploy may run without its migrations.";
@@ -407,6 +442,7 @@ const COMMANDS = {
   apply: {
     run: apply, needs: ["environment"], writes: true,
     failed: ({ environment }, why) => `::error::${environment}: the settings in railway.json were not put on the Railway service: ${why}. If the token was refused, renew RAILWAY_ACCOUNT_TOKEN and run this workflow again. ${BY_HAND}`,
+    absent: ({ environment, history }) => history ? null : `::warning::${environment}: this Railway project has no environment by that name, so there is no service to put the settings in railway.json on. Does ${environment} run somewhere else? Then this is as it should be. Has it another name on Railway? Then set the start command and the other settings there by hand.`,
   },
   "watch-patterns": { run: watchPatterns, needs: ["environment"] },
   started: { run: started, needs: ["environment", "commit"] },

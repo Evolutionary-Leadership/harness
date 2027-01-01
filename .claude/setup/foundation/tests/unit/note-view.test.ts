@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import {
   EXCERPT_MAX_LENGTH,
   POSITION_STEP,
@@ -56,9 +56,9 @@ describe("countWords", () => {
    * non-whitespace runs) than the implementation (splitting on whitespace runs).
    * Two independent derivations agreeing over arbitrary input is the property.
    */
-  it("agrees with a compute-on-read oracle for arbitrary bodies", () => {
+  it("agrees with a compute-on-read oracle for arbitrary bodies", async () => {
     const oracle = (body: string): number => (body.match(/\S+/gu) ?? []).length;
-    fc.assert(
+    await fc.assert(
       fc.property(fc.string(), (body) => {
         expect(countWords(body)).toBe(oracle(body));
       }),
@@ -66,7 +66,7 @@ describe("countWords", () => {
     );
   });
 
-  it("agrees with the oracle for whitespace-heavy bodies too", () => {
+  it("agrees with the oracle for whitespace-heavy bodies too", async () => {
     const oracle = (body: string): number => (body.match(/\S+/gu) ?? []).length;
     // fast-check 4 replaced fc.stringOf with the `unit` option on fc.string.
     const whitespaceish = fc.string({
@@ -76,7 +76,7 @@ describe("countWords", () => {
       unit: fc.constantFrom(" ", "\t", "\n", "\r", "\u00a0", "\u2003", "a", "b"),
       maxLength: 60,
     });
-    fc.assert(
+    await fc.assert(
       fc.property(whitespaceish, (body) => {
         expect(countWords(body)).toBe(oracle(body));
       }),
@@ -100,8 +100,8 @@ describe("buildExcerpt", () => {
     expect(excerpt.length).toBeLessThanOrEqual(EXCERPT_MAX_LENGTH + 1);
   });
 
-  it("never exceeds the budget and never contains a newline, for any body", () => {
-    fc.assert(
+  it("never exceeds the budget and never contains a newline, for any body", async () => {
+    await fc.assert(
       fc.property(fc.string({ maxLength: 2000 }), (body) => {
         const excerpt = buildExcerpt(body);
         expect(excerpt.length).toBeLessThanOrEqual(EXCERPT_MAX_LENGTH + 1);
@@ -122,8 +122,8 @@ describe("normalizeTitle", () => {
     expect(normalizeTitle("  a   b  ")).toBe("a b");
   });
 
-  it("never returns an empty string", () => {
-    fc.assert(
+  it("never returns an empty string", async () => {
+    await fc.assert(
       fc.property(fc.string(), (title) => {
         expect(normalizeTitle(title).length).toBeGreaterThan(0);
       }),
@@ -142,10 +142,10 @@ describe("deriveNoteFields", () => {
     });
   });
 
-  it("is the single derivation the server and the optimistic client share", () => {
+  it("is the single derivation the server and the optimistic client share", async () => {
     // If this ever diverges from countWords/buildExcerpt, the optimistic mirror
     // in withEditedText would show something the server would not have computed.
-    fc.assert(
+    await fc.assert(
       fc.property(fc.string({ maxLength: 500 }), (body) => {
         const derived = deriveNoteFields({ title: "t", body });
         expect(derived.wordCount).toBe(countWords(body));
@@ -235,12 +235,12 @@ describe("reorderNotes", () => {
   });
 
   /** Invariants that must hold for any list and any pair of indices. */
-  it("preserves the set of ids and produces strictly increasing positions", () => {
+  it("preserves the set of ids and produces strictly increasing positions", async () => {
     const notesArb = fc
       .uniqueArray(fc.string({ minLength: 1, maxLength: 6 }), { minLength: 1, maxLength: 12 })
       .map((ids) => ids.map((id, index) => note({ id, position: index * POSITION_STEP })));
 
-    fc.assert(
+    await fc.assert(
       fc.property(notesArb, fc.nat(20), fc.nat(20), (notes, from, to) => {
         const result = reorderNotes(notes, from, to);
 

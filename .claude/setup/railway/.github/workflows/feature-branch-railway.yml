@@ -654,8 +654,8 @@ jobs:
             exit 0
           fi
           # The fork holds what preprod's file asks for. What this branch does
-          # not ask for goes: a health check on a route it does not have yet
-          # would keep it from ever going live.
+          # not ask for, Railway is asked to drop: a health check on a route it
+          # does not have yet would keep it from ever going live.
           # What only preprod's own service has, set there by hand, stays.
           git fetch -q origin +refs/heads/preprod:refs/remotes/origin/preprod || true
           node .claude/scripts/railway-settings.mjs apply --environment="$FEATURE_NAME" \

@@ -18,7 +18,8 @@
 //   storage: ok              all five have a value of this environment's own
 //   storage: empty <names>   these have none
 //   storage: unused          the app in <source> has no storage either
-// Exit 0 for ok and unused, 1 for empty, 3 without an answer line when Railway
+// Exit 0 for ok and unused, 1 for empty, 3 (or 4, when it has no environment by
+// that name) without an answer line when Railway
 // could not be read or refused something: then nothing is known.
 //
 // **An environment never gets another one's keys.** A fork copies literal

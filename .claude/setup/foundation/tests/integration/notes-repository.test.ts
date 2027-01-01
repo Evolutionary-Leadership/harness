@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { countWords } from "@/lib/notes/view";
 import * as notesRepo from "@/server/repositories/notes-repository";
 import * as notesService from "@/server/services/notes-service";

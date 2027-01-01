@@ -8,6 +8,8 @@ const RETRY_MS = Number(process.env.RAILWAY_RETRY_MS ?? 5000);
 
 // Railway could not be asked, or did not say: never an answer.
 export class Unseen extends Error {}
+// Railway answered, and has no environment by that name.
+export class Absent extends Unseen {}
 // Railway answered, and said no.
 export class Refused extends Error {}
 
@@ -54,8 +56,10 @@ export async function locate(environment) {
     `query($p: String!) { environments(projectId: $p) { edges { node { id name } } } }`,
     { p: project },
   );
-  const env = environments?.edges?.map((edge) => edge.node).find((node) => node.name === environment);
-  if (!env) throw new Unseen(`the project has no environment named '${environment}'`);
+  // A project always has one, so none at all is no answer.
+  if (!environments?.edges?.length) throw new Unseen("Railway did not say which environments the project has");
+  const env = environments.edges.map((edge) => edge.node).find((node) => node.name === environment);
+  if (!env) throw new Absent(`the project has no environment named '${environment}'`);
   const data = await gql(
     `query($e: String!) { environment(id: $e) { serviceInstances { edges { node { serviceId serviceName source { repo } } } } } }`,
     { e: env.id },
@@ -74,8 +78,9 @@ export async function locate(environment) {
 }
 
 // Run one command of a script: `--name=value` options, exit 2 on a call that
-// makes no sense, 3 when Railway could not be read, 1 when it refused a write.
-// `failed` is what a command adds for the person reading the run.
+// makes no sense, 3 when Railway could not be read, 4 when it has no such
+// environment, 1 when it refused a write. `failed` and `absent` are what a
+// command adds for the person reading the run.
 export async function runCli(script, commands, options) {
   const [name, ...rest] = process.argv.slice(2);
   const command = commands[name];
@@ -97,7 +102,10 @@ export async function runCli(script, commands, options) {
   } catch (error) {
     if (!(error instanceof Unseen) && !(error instanceof Refused)) throw error;
     console.error(`${script}: ${given.environment}: ${error.message}`);
-    if (command.failed) console.log(command.failed(given, error.message));
+    const absent = error instanceof Absent;
+    const why = (absent && command.absent?.(given)) || command.failed?.(given, error.message);
+    if (why) console.log(why);
+    if (absent) return 4;
     return error instanceof Unseen || !command.writes ? 3 : 1;
   }
 }
