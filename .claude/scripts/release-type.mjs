@@ -36,6 +36,10 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
+// Not through `console`: a project may lint this folder with `no-console`.
+const print = (line) => void process.stdout.write(`${line}\n`);
+const complain = (line) => void process.stderr.write(`${line}\n`);
+
 // The commits the harness itself writes. They carry no change of the project,
 // so they are no reason for anything and not worth anyone's look.
 const OWN = [
@@ -115,21 +119,21 @@ function main(argv) {
   const [from, to] = argv.filter((a) => !a.startsWith("--"));
   const current = argv.find((a) => a.startsWith("--current="))?.slice(10) || from;
   if (!from || !to) {
-    console.error("usage: release-type.mjs <last tag> <ref> [--current=<version>]");
+    complain("usage: release-type.mjs <last tag> <ref> [--current=<version>]");
     return 2;
   }
   let range;
   try {
     range = readRange(from, to);
   } catch (error) {
-    console.error(`release-type: the range ${from}..${to} cannot be read (${String(error.stderr || error.message).trim().split("\n")[0]}), so there is nothing to propose from`);
+    complain(`release-type: the range ${from}..${to} cannot be read (${String(error.stderr || error.message).trim().split("\n")[0]}), so there is nothing to propose from`);
     return 2;
   }
   const { type, breaking, features, look } = judge({ ...range, current });
-  console.log(`proposal: ${type}`);
-  for (const line of breaking) console.log(`breaking: ${line}`);
-  for (const line of features) console.log(`feature: ${line}`);
-  for (const line of look) console.log(`look: ${line}`);
+  print(`proposal: ${type}`);
+  for (const line of breaking) print(`breaking: ${line}`);
+  for (const line of features) print(`feature: ${line}`);
+  for (const line of look) print(`look: ${line}`);
   return 0;
 }
 

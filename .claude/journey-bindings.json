@@ -1,6 +1,6 @@
 {
   "manifest": "harness-journey-bindings",
-  "harness_version": "0.25.1",
+  "harness_version": "0.25.2",
   "journey": ".claude/JOURNEY.md",
   "join": {
     "prefix_source": {

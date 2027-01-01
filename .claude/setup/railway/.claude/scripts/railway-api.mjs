@@ -6,6 +6,10 @@
 const API = process.env.RAILWAY_API_URL || "https://backboard.railway.com/graphql/v2";
 const RETRY_MS = Number(process.env.RAILWAY_RETRY_MS ?? 5000);
 
+// Not through `console`: a project may lint this folder with `no-console`.
+export const say = (line) => void process.stdout.write(`${line}\n`);
+const complain = (line) => void process.stderr.write(`${line}\n`);
+
 // Railway could not be asked, or did not say: never an answer.
 export class Unseen extends Error {}
 // Railway answered, and has no environment by that name.
@@ -47,19 +51,32 @@ export async function gql(query, variables) {
 // fallback for a project whose source Railway does not tell.
 const NOT_THE_APP = /^postgres|(^|-)db$|storage/i;
 
+// Railway gives the environments a page at a time, and a project with many
+// feature environments has more than one. Absent is said only after the last.
+async function named(project, environment) {
+  let after = null;
+  for (let page = 1; page <= 50; page++) {
+    const { environments } = await gql(
+      `query($p: String!${after ? ", $a: String" : ""}) { environments(projectId: $p${after ? ", after: $a" : ""}) { edges { node { id name } } pageInfo { hasNextPage endCursor } } }`,
+      after ? { p: project, a: after } : { p: project },
+    );
+    // A project always has one, so none at all is no answer.
+    if (!environments?.edges || (page === 1 && environments.edges.length === 0)) throw new Unseen("Railway did not say which environments the project has");
+    const env = environments.edges.map((edge) => edge.node).find((node) => node.name === environment);
+    if (env) return env;
+    if (!environments.pageInfo?.hasNextPage) throw new Absent(`the project has no environment named '${environment}'`);
+    after = environments.pageInfo.endCursor;
+    if (!after) break;
+  }
+  throw new Unseen("Railway did not give the whole list of environments");
+}
+
 export async function locate(environment) {
   const project = process.env.RAILWAY_PROJECT_ID;
   if (!process.env.RAILWAY_ACCOUNT_TOKEN || !project) {
     throw new Unseen("RAILWAY_ACCOUNT_TOKEN or RAILWAY_PROJECT_ID is not set");
   }
-  const { environments } = await gql(
-    `query($p: String!) { environments(projectId: $p) { edges { node { id name } } } }`,
-    { p: project },
-  );
-  // A project always has one, so none at all is no answer.
-  if (!environments?.edges?.length) throw new Unseen("Railway did not say which environments the project has");
-  const env = environments.edges.map((edge) => edge.node).find((node) => node.name === environment);
-  if (!env) throw new Absent(`the project has no environment named '${environment}'`);
+  const env = await named(project, environment);
   const data = await gql(
     `query($e: String!) { environment(id: $e) { serviceInstances { edges { node { serviceId serviceName source { repo } } } } } }`,
     { e: env.id },
@@ -88,23 +105,23 @@ export async function runCli(script, commands, options) {
   for (const arg of rest) {
     const match = arg.match(/^--([a-z-]+)=(.*)$/s);
     if (!match || !options.includes(match[1])) {
-      console.error(`${script}: unknown argument: ${arg}`);
+      complain(`${script}: unknown argument: ${arg}`);
       return 2;
     }
     given[match[1]] = match[2];
   }
   if (!command || command.needs.some((need) => !given[need])) {
-    console.error(`usage: ${script}.mjs ${Object.keys(commands).join("|")} ${options.map((o) => `[--${o}=]`).join(" ")}`);
+    complain(`usage: ${script}.mjs ${Object.keys(commands).join("|")} ${options.map((o) => `[--${o}=]`).join(" ")}`);
     return 2;
   }
   try {
     return await command.run(given);
   } catch (error) {
     if (!(error instanceof Unseen) && !(error instanceof Refused)) throw error;
-    console.error(`${script}: ${given.environment}: ${error.message}`);
+    complain(`${script}: ${given.environment}: ${error.message}`);
     const absent = error instanceof Absent;
     const why = (absent && command.absent?.(given)) || command.failed?.(given, error.message);
-    if (why) console.log(why);
+    if (why) say(why);
     if (absent) return 4;
     return error instanceof Unseen || !command.writes ? 3 : 1;
   }

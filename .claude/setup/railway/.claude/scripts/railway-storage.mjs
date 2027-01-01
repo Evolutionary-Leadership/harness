@@ -36,7 +36,7 @@
 // has a value. Every fork has its own copy of such a service, with the same
 // password in it.
 import { pathToFileURL } from "node:url";
-import { Refused, Unseen, gql, locate, runCli, sleep } from "./railway-api.mjs";
+import { Refused, Unseen, gql, locate, runCli, sleep, say } from "./railway-api.mjs";
 
 const POLL_MS = Number(process.env.RAILWAY_POLL_MS ?? 5000);
 // A fork's bucket can take a moment to get its credentials.
@@ -60,8 +60,6 @@ const refers = (value) => typeof value === "string" && value.includes("${{");
 const REFERENCE = /^\s*\$\{\{\s*(.+?)\s*\.\s*[A-Za-z0-9_]+\s*\}\}\s*$/;
 export const bucketIn = (value) => (typeof value === "string" ? value.match(REFERENCE)?.[1] ?? null : null);
 const reference = (bucket, property) => "$" + `{{${bucket}.${property}}}`;
-
-const say = (line) => console.log(line);
 
 async function readVariables({ p, e, s }, unrendered) {
   const data = await gql(

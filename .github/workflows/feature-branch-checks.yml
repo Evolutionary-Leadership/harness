@@ -38,9 +38,13 @@ concurrency:
   group: checks-${{ github.ref }}
   cancel-in-progress: true
 
+# The two jobs that run a project's own code name their machine. `ubuntu-latest`
+# moved from 24.04 to 26.04 under every project at once: a browser test failed
+# to install its browser and a backup test met another Postgres client, in
+# projects nobody had touched. Moving up is a change to this file, in a release.
 jobs:
   check:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -186,7 +190,7 @@ jobs:
   # wait for it. Package-manager detection and install are the check job's,
   # duplicated because a template cannot ship a composite action.
   tests:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     needs: postgres-version
     services:
@@ -287,6 +291,30 @@ jobs:
         timeout-minutes: 10
         if: steps.config.outputs.cmd != '' && steps.pm.outputs.install != ''
         run: ${{ steps.pm.outputs.install }}
+
+      # The runner brings its own Postgres client, and its major moves with the
+      # runner image. A pg_restore newer than the server sends settings that
+      # server refuses, so a test of a backup goes red over nothing the project
+      # did. Only for a project that calls one of them, and only where the two
+      # differ. Without it the tests still run, on the runner's own client.
+      - name: Match the Postgres client to the server
+        if: steps.config.outputs.cmd != ''
+        continue-on-error: true
+        timeout-minutes: 4
+        env:
+          MAJOR: ${{ needs.postgres-version.outputs.major }}
+        run: |
+          git grep -qE '\b(pg_dump|pg_restore|psql)\b' -- ':!.claude' ':!.github' ':!docs' ':!*.md' || exit 0
+          HERE=$(pg_dump --version 2>/dev/null | grep -oE '[0-9]+' | head -n 1 || true)
+          [ "$HERE" != "$MAJOR" ] || exit 0
+          echo "The server is Postgres $MAJOR and the runner's client is ${HERE:-not there}; fetching the client of $MAJOR."
+          if sudo apt-get install -y -q postgresql-common >/dev/null &&
+            sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y >/dev/null &&
+            sudo apt-get install -y -q --no-install-recommends "postgresql-client-$MAJOR" >/dev/null; then
+            echo "/usr/lib/postgresql/$MAJOR/bin" >> "$GITHUB_PATH"
+          else
+            echo "::warning::The client of Postgres $MAJOR could not be fetched. The tests run on the runner's own (${HERE:-none}), and one that dumps or restores can fail on the difference."
+          fi
 
       - name: Run tests
         if: steps.config.outputs.cmd != ''

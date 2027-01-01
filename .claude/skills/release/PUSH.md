@@ -19,7 +19,9 @@ exists to prevent.
 
     bash .claude/scripts/release-authority.sh verify
 
-It exits 0 only when `## Authority`'s `check` passed earlier in this clone.
+It exits 0 only when `## Authority`'s `check` passed earlier in this clone. Releasing
+another repository than the one the session started in? Run both in that clone: an
+approval counts there and nowhere else, and the hook looks there too.
 On exit 1, stand down (`reason: authority-not-granted`) without building
 anything. The settings rule below pre-approves the push itself, so this line
 is the gate that stops a session with no authority.

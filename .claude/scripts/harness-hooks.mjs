@@ -26,6 +26,10 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { commandKey } from "./harness-upgrade-plan.mjs";
 
+// Not through `console`: a project may lint this folder with `no-console`.
+const print = (line) => void process.stdout.write(`${line}\n`);
+const complain = (line) => void process.stderr.write(`${line}\n`);
+
 const SETTINGS = join(".claude", "settings.json");
 const LISTED = join(".claude", "harness-hooks.json");
 
@@ -54,8 +58,8 @@ export function wired(settings, { hooks: listed, older = [] }) {
   // What the project added to one of ours goes along to its new place.
   const added = new Map();
   for (const { handler } of mine) {
-    const { type, command, if: filter, ...rest } = handler;
-    added.set(commandKey(command), { ...added.get(commandKey(command)), ...rest });
+    const rest = Object.fromEntries(Object.entries(handler).filter(([name]) => !["type", "command", "if"].includes(name)));
+    added.set(commandKey(handler.command), { ...added.get(commandKey(handler.command)), ...rest });
   }
   // What already stands right stays where it is, once.
   const right = new Set(want.map(spot));
@@ -85,7 +89,7 @@ export function wired(settings, { hooks: listed, older = [] }) {
 
 function main(what) {
   if (what !== "check" && what !== "apply") {
-    console.error("usage: harness-hooks.mjs check | apply");
+    complain("usage: harness-hooks.mjs check | apply");
     return 2;
   }
   if (!existsSync(LISTED) || !existsSync(SETTINGS)) return 0;
@@ -94,21 +98,21 @@ function main(what) {
   const text = readFileSync(SETTINGS, "utf8");
   let settings;
   try { settings = JSON.parse(text); } catch (error) {
-    console.log(`hooks: .claude/settings.json is not valid JSON (${error.message}), so none of its hooks run`);
+    print(`hooks: .claude/settings.json is not valid JSON (${error.message}), so none of its hooks run`);
     return what === "check" ? 0 : 1;
   }
   const right = wired(settings, JSON.parse(readFileSync(LISTED, "utf8")));
   if (what === "check") {
-    if (right !== settings) console.log("hooks: .claude/settings.json wires the harness's hooks the way an older version did, so some do not run. `node .claude/scripts/harness-hooks.mjs apply` puts them right and leaves your own alone; `hooks: own` in .harness-version silences this.");
+    if (right !== settings) print("hooks: .claude/settings.json wires the harness's hooks the way an older version did, so some do not run. `node .claude/scripts/harness-hooks.mjs apply` puts them right and leaves your own alone; `hooks: own` in .harness-version silences this.");
     return 0;
   }
   if (right === settings) {
-    console.log("hooks: as they should be; nothing changed");
+    print("hooks: as they should be; nothing changed");
     return 0;
   }
   const indent = text.match(/^[ \t]+(?=")/m)?.[0] ?? "  ";
   writeFileSync(SETTINGS, JSON.stringify(right, null, indent) + (text.endsWith("\n") ? "\n" : ""));
-  console.log("hooks: put right in .claude/settings.json. They count from the next session.");
+  print("hooks: put right in .claude/settings.json. They count from the next session.");
   return 0;
 }
 

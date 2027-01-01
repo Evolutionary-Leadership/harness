@@ -35,6 +35,10 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
+// Not through `console`: a project may lint this folder with `no-console`.
+const print = (line) => void process.stdout.write(`${line}\n`);
+const complain = (line) => void process.stderr.write(`${line}\n`);
+
 const SERIOUS = ["high", "critical"];
 export const LABEL = "known-vulnerability";
 const MARK = "<!-- harness:known-vulnerabilities";
@@ -177,7 +181,7 @@ function leftAt(ref, branch) {
 function gate(base) {
   const dirs = folders();
   if (managerOf(".") && !dirs.includes(".")) dirs.unshift(".");
-  if (dirs.length === 0) return console.log("advisories: no lockfile of npm, pnpm, yarn or bun here, so there is nothing to look up"), 0;
+  if (dirs.length === 0) return print("advisories: no lockfile of npm, pnpm, yarn or bun here, so there is nothing to look up"), 0;
   const branch = base ? null : process.env.GITHUB_BASE_REF || "preprod";
   const ref = base ?? `refs/remotes/origin/${branch}`;
   if (branch) {
@@ -204,7 +208,7 @@ function gate(base) {
     mine = changed(from, mine);
   }
   if (mine.length === 0) {
-    console.log("advisories: this change leaves the packages as they are, so it adds none");
+    print("advisories: this change leaves the packages as they are, so it adds none");
     return 0;
   }
   const added = [];
@@ -230,10 +234,10 @@ function gate(base) {
     for (const f of found) (had.has(`${f.package} ${f.id}`) ? stay : added).push(f);
   }
   const say = (f) => `  ${show(f)}${f.where === "." ? "" : ` in ${f.where}`}`;
-  if (!known) console.error(`advisories: ${ref} could not be read, so everything found counts as this change's`);
-  if (stay.length > 0) console.log(`advisories: not from this change, and not held against it:\n${stay.map(say).join("\n")}`);
-  if (added.length === 0) return console.log("advisories: this change adds no high or critical one"), 0;
-  console.error(`advisories: this change brings in:\n${added.map(say).join("\n")}`);
+  if (!known) complain(`advisories: ${ref} could not be read, so everything found counts as this change's`);
+  if (stay.length > 0) print(`advisories: not from this change, and not held against it:\n${stay.map(say).join("\n")}`);
+  if (added.length === 0) return print("advisories: this change adds no high or critical one"), 0;
+  complain(`advisories: this change brings in:\n${added.map(say).join("\n")}`);
   return 1;
 }
 
@@ -290,7 +294,7 @@ function report() {
   const found = [];
   const failed = [];
   const dirs = folders();
-  if (dirs.length === 0) console.log("::notice::No lockfile of npm, pnpm, yarn or bun here, so there are no packages to watch.");
+  if (dirs.length === 0) print("::notice::No lockfile of npm, pnpm, yarn or bun here, so there are no packages to watch.");
   for (const dir of dirs) {
     try { found.push(...audit(dir).map((f) => ({ ...f, where: dir }))); } catch (error) {
       if (!(error instanceof NotRead)) throw error;
@@ -304,15 +308,15 @@ function report() {
     const body = [first, issueBody([], [], broken).split("\n").slice(1).join("\n"), issue ? tableOf(issue.body) : ""].join("\n").trimEnd();
     if (!issue) api(`repos/${repo}/issues`, { title: "The weekly check for known vulnerabilities does not work", body, labels: [LABEL] });
     else if (issue.body !== body) api(`repos/${repo}/issues/${issue.number}`, { body }, "PATCH");
-    console.error(`::error::${broken}. Nothing is known about this week's vulnerabilities.`);
+    complain(`::error::${broken}. Nothing is known about this week's vulnerabilities.`);
     return 1;
   }
   if (found.length === 0) {
     if (issue) {
       api(`repos/${repo}/issues/${issue.number}/comments`, { body: "Solved: no package in the lockfile has a known high or critical vulnerability any more." });
       api(`repos/${repo}/issues/${issue.number}`, { state: "closed", state_reason: "completed" }, "PATCH");
-      console.log(`closed #${issue.number}`);
-    } else console.log("no high or critical advisory");
+      print(`closed #${issue.number}`);
+    } else print("no high or critical advisory");
     return 0;
   }
   const packages = [...new Set(found.map((f) => f.package))];
@@ -333,14 +337,14 @@ function report() {
   const title = `Known vulnerabilities in ${packages.length} package${packages.length === 1 ? "" : "s"} this project runs`;
   if (!issue) {
     const made = api(`repos/${repo}/issues`, { title, body, labels: [LABEL] });
-    console.log(`opened #${made.number}`);
+    print(`opened #${made.number}`);
   } else if (issue.body !== body || issue.title !== title) {
     api(`repos/${repo}/issues/${issue.number}`, { title, body }, "PATCH");
     // An edit reaches nobody. A comment does, so what is new gets one.
     const fresh = found.filter((f, i) => !issue.body.includes(`[${f.id}]`) && found.findIndex((g) => g.package === f.package && g.id === f.id) === i);
     if (fresh.length > 0) api(`repos/${repo}/issues/${issue.number}/comments`, { body: `New since the last check:\n\n${fresh.map((f) => `- ${quote(f.package)}: ${f.severity}, ${f.solved ? `solved in ${quote(f.solved)}` : "no solution known yet"} (${f.url || f.id})`).join("\n")}` });
-    console.log(`brought #${issue.number} up to date`);
-  } else console.log(`#${issue.number} still says it`);
+    print(`brought #${issue.number} up to date`);
+  } else print(`#${issue.number} still says it`);
   return 0;
 }
 
@@ -349,7 +353,7 @@ function open() {
   // Somebody is waiting for this one, and it is a line in passing.
   patience = Number(process.env.ADVISORIES_PATIENCE ?? 5000);
   try { issue = theIssue(repository()); } catch (error) {
-    console.log(`known vulnerabilities: could not be looked up here (${error.message.replace(/\s+/g, " ").slice(0, 120)})`);
+    print(`known vulnerabilities: could not be looked up here (${error.message.replace(/\s+/g, " ").slice(0, 120)})`);
     return 0;
   }
   if (!issue) return 0;
@@ -357,7 +361,7 @@ function open() {
   const packages = list.split(",").filter(Boolean);
   const broken = issue.body.includes("The weekly check did not work") ? "the weekly check does not work" : "";
   const what = packages.length > 0 ? `${worst}, in ${packages.slice(0, 4).join(", ")}${packages.length > 4 ? ` and ${packages.length - 4} more` : ""}` : "";
-  console.log(`known vulnerabilities: #${issue.number}: ${[what, broken].filter(Boolean).join("; ")}`);
+  print(`known vulnerabilities: #${issue.number}: ${[what, broken].filter(Boolean).join("; ")}`);
   return 0;
 }
 
@@ -370,8 +374,8 @@ function command(chain) {
   let scripts = {};
   try { scripts = JSON.parse(readFileSync("package.json", "utf8")).scripts; } catch { /* a project without one */ }
   const result = commandFor(chain, scripts);
-  if (result !== chain) console.error("advisories: running the audit in this check: line as 'what this change adds'; the weekly issue has the rest");
-  console.log(result);
+  if (result !== chain) complain("advisories: running the audit in this check: line as 'what this change adds'; the weekly issue has the rest");
+  print(result);
   return 0;
 }
 
@@ -383,12 +387,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     else if (what === "open") process.exitCode = open();
     else if (what === "command" && arg !== undefined) process.exitCode = command(arg);
     else {
-      console.error("usage: advisories.mjs gate [--base=<ref>] | report | open | command <chain>");
+      complain("usage: advisories.mjs gate [--base=<ref>] | report | open | command <chain>");
       process.exitCode = 2;
     }
   } catch (error) {
     if (!(error instanceof NotRead)) throw error;
-    console.error(`advisories: ${error.message}. Nothing is known, so this is not a pass.`);
+    complain(`advisories: ${error.message}. Nothing is known, so this is not a pass.`);
     process.exitCode = 1;
   }
 }

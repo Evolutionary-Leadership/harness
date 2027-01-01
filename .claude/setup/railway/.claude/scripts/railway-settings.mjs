@@ -45,7 +45,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
-import { Refused, Unseen, gql, locate, runCli, sleep } from "./railway-api.mjs";
+import { Refused, Unseen, gql, locate, runCli, sleep, say } from "./railway-api.mjs";
 
 const POLL_MS = Number(process.env.RAILWAY_POLL_MS ?? 15000);
 
@@ -260,8 +260,6 @@ function pastSettings(branches) {
 }
 
 // ---------------------------------------------------------------- commands
-
-const say = (line) => console.log(line);
 
 async function apply({ environment, ref, commit, history }) {
   const { config, toml } = readConfig(ref);

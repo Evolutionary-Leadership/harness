@@ -10,8 +10,8 @@ set -uo pipefail
 # characters, git options included. So every command piece that rule would
 # match is checked here, and BLOCKED (exit 2) unless it is exactly
 #   git -C <one plain path> push [--dry-run] origin HEAD:refs/heads/preprod
-# and `release-authority.sh verify` passes. A piece the rule would not match
-# is none of this hook's business.
+# and `release-authority.sh verify` passes in the repository that path belongs
+# to. A piece the rule would not match is none of this hook's business.
 #
 # The GitHub MCP tool push_files, under any connector's name. Never a `permissions.allow` entry, since it can
 # write any branch of any repository the token reaches. This hook prints an
@@ -31,7 +31,24 @@ ROOT=$(bash "$(dirname -- "${BASH_SOURCE[0]}")/../scripts/project-root.sh" "$CWD
 SCRIPT="$ROOT/.claude/scripts/release-authority.sh"
 
 authorized() {
-  [ -f "$SCRIPT" ] && (cd "$ROOT" && bash "$SCRIPT" verify >/dev/null 2>&1)
+  [ -f "$SCRIPT" ] && (cd "${1:-$ROOT}" && bash "$SCRIPT" verify >/dev/null 2>&1)
+}
+
+# The checkout whose authority counts for a push from this path. The session's
+# own, for its own repository and for a path that says nothing. For another
+# repository its main checkout: the check ran there, and an approval for one
+# repository is none for another.
+releasing() {
+  local path=$1 theirs ours
+  case "$path" in '~/'*) path=$HOME/${path#'~/'} ;; esac
+  case "$path" in /*) ;; *) path=$CWD/$path ;; esac
+  theirs=$(git -C "$path" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)
+  ours=$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)
+  if [ -z "$theirs" ] || [ "$theirs" = "$ours" ]; then
+    printf '%s\n' "$ROOT"
+  else
+    git -C "$path" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p'
+  fi
 }
 
 case "$TOOL" in
@@ -52,8 +69,9 @@ case "$TOOL" in
         echo "release-push-gate: only 'git -C <worktree> push [--dry-run] origin HEAD:refs/heads/preprod', run as its own command, may push /release's commit to preprod" >&2
         exit 2
       fi
-      if ! authorized; then
-        echo "release-push-gate: no release authority check passed in this clone; run release-authority.sh check (/release, ## Authority) or stand down" >&2
+      TARGET=$(releasing "$(printf '%s\n' "$piece" | sed -E 's/^[[:space:]]*git -C "?([^" ]+)"? push.*$/\1/')")
+      if [ -z "$TARGET" ] || ! authorized "$TARGET"; then
+        echo "release-push-gate: no release authority check passed in ${TARGET:-the repository of that path}; run release-authority.sh check there (/release, ## Authority) or stand down" >&2
         exit 2
       fi
     done <<< "$PIECES"

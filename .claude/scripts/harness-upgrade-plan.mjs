@@ -94,6 +94,11 @@ const BLOCKED_FILES = new Set([
   "README.md",
 ]);
 
+// Managed, but never brought back. `/setup` removes the CLAUDE.md snippet where
+// it installs a whole CLAUDE.md, so where it is missing it is missing on
+// purpose. Every upgrade offered it again.
+const NEVER_RECREATED = new Set(["claude-md-snippet.md"]);
+
 // Write-once. Created when missing, never overwritten, and never recreated
 // once the user has deleted them. Evaluated per file, so a partial docs
 // tree is completed rather than replaced.
@@ -752,7 +757,9 @@ export function buildPlan({ targetRoot, localRoot, variant, previousRoot }) {
         break;
 
       default:
-        if (!present) {
+        if (!present && NEVER_RECREATED.has(path)) {
+          plan.skipped.push({ path, reason: "removed on purpose, by /setup or by the project" });
+        } else if (!present) {
           plan.create.push({ path, source, class: "managed" });
         } else if (!sameContent(absolute, local)) {
           plan.update.push({ path, source, class: "managed" });
