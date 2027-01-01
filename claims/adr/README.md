@@ -1,8 +1,10 @@
 # ADR number claims
 
+<!-- Kept current by the harness. Remove this line to keep a text of your own. -->
+
 One file per reserved ADR number, named for the number itself, because
-the filename is what makes the reservation atomic: writing a path that
-already exists fails, and the loser takes the next number and retries.
+two reservations of one number can then never both land. A push that
+lost the race is worked out again and takes the next number.
 
 The candidate number is always:
 

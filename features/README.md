@@ -1,5 +1,7 @@
 # In-flight features
 
+<!-- Kept current by the harness. Remove this line to keep a text of your own. -->
+
 One file per in-flight feature, named by its feature slug, holding what that
 branch declares it is going to touch: paths always, and specification node
 slugs where the project has connected a specification. So a parallel feature
@@ -20,14 +22,17 @@ else, and it is the only half a branch that has pushed nothing can offer.
     declared_at: 2026-01-01T09:00:00Z
     updated_at: 2026-01-01T11:30:00Z
     spec: my-product
+    phase: committed
+    size: M
+    phases: captured,challenged,shaped,committed
     paths:
       - src/webhooks/**
     nodes:
       - http-api
     ---
 
-`key` and `nodes` appear only where the project names a specification
-product. `spec: none` says there is none, so a missing node list is always a
+`nodes` appears only where the project names a specification product.
+`spec: none` says there is none, so a missing node list is always a
 declaration and never an omission.
 
 ## Who writes it, and when
@@ -39,9 +44,9 @@ on `preprod` and GitHub owns it.
 One file per slug means one writer per file, so no reservation and no
 locking is needed here. Only `claims/` needs compare-and-swap.
 
-A record whose `feature/<slug>` branch is gone from the remote has no writer
-left, so the next reader sweeps it. That is the same test `claims/adr` uses
-before it releases a number.
+A record whose `feature/<slug>` branch is gone from the remote, and that
+nobody touched for a day, has no writer left, so the next reader asks for it
+to go.
 
 ## What a collision does
 
