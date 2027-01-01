@@ -122,7 +122,7 @@ scratch. Preprod and production only run new (pending) migrations.
 **Safe schema changes:** For breaking changes (renaming columns, changing
 types), use the expand-and-contract pattern: add the new column alongside
 the old one, migrate data, update code, then drop the old column in a
-separate migration. See your database trait (`.claude/traits/`) for details.
+separate migration.
 
 **Migration conflicts:** When two feature branches both modify the schema,
 merging them will produce a git conflict in the migration journal file.

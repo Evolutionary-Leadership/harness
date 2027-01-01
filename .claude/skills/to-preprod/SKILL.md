@@ -2,7 +2,7 @@
 name: to-preprod
 description: Merge the current feature branch into preprod, the gate before production. Use when the user says "merge to preprod", "ship it to the gate", or invokes /to-preprod.
 argument-hint: "[optional: PR title]"
-allowed-tools: Bash(git *), Bash(bash .claude/scripts/*), Bash(node scripts/*), Read, Write, Glob, Grep
+allowed-tools: Bash(git *), Bash(bash .claude/scripts/*), Bash(node scripts/*), Bash(node .claude/scripts/check-docs.mjs*), Read, Write, Glob, Grep
 ---
 
 # To preprod
@@ -152,7 +152,7 @@ first:
 - **It has none** (this skill was invoked outside `/feature`): scope the audit with the checker, then
   run the agent only when there is scope.
 
-      node scripts/check-docs.mjs --diff origin/preprod
+      node .claude/scripts/check-docs.mjs --diff origin/preprod
 
   When it prints `nothing`, the verdict is `nothing to update`: carry it into the PR body and skip
   the agent. Otherwise launch the docs-updater agent with the Agent tool, pasting the checker's
@@ -291,7 +291,7 @@ feature environment again. The workflow reuses the open PR and strips the signal
 | **"The tests did not begin"**, or CI was still running when the gate gave up | No test has said anything about the code. Look at the step the comment names: an install or a container that fails twice can be the change (a lockfile, `.nvmrc`, `.postgres-version`), so fix that first. Then re-trigger as above; on the same files it goes on with the checks that are running |
 | **Workflow run failed mid-step** (e.g. a transient git push race) | Re-trigger as above. If the remote `claude/` branch was already deleted, the push creates a fresh branch and restarts the chain; the workflow is idempotent, so re-runs duplicate nothing |
 | **A push already created a stray `feature/<codename>` branch** (and, on Railway, an environment) | A session cannot delete it: the git proxy refuses every branch but its own. Start `feature-branch-remove.yml` by hand (`.claude/GITHUB.md`) on ref `preprod` with input `branch=feature/<codename>`. It refuses a branch with an open PR or a touched-set record, so close such a PR first |
-| **PR did not open at all** (the workflow errored before PR creation) | Read the failed step's logs. Most common cause: a missing or empty `PAT_TOKEN` secret, reported by an `::error::PAT_TOKEN is missing or empty...` annotation pointing at Settings → Secrets and variables → Actions; the PAT needs `repo` and `workflow` scopes (or fine-grained: Contents r/w, Pull requests r/w, Workflows r/w). Another cause: branch protection on `preprod` requiring explicit reviewers. Add what is missing, then re-trigger as above: the branch was left stripped with no PR, and the recovery push re-adds the signal so the next run strips and opens again |
+| **PR did not open at all** (the workflow errored before PR creation) | Read the failed step's logs. Most common cause: `PAT_TOKEN`. The `::error::` says which it is: missing, no longer valid (expired or revoked), not for this repository, or without the right to push. Only the owner can renew it, so name the line of the log that says what to make and where to put it (Settings → Secrets and variables → Actions). Another cause: branch protection on `preprod` requiring explicit reviewers. Add what is missing, then re-trigger as above: the branch was left stripped with no PR, and the recovery push re-adds the signal so the next run strips and opens again |
 
 ### 9. Update memory files if warranted
 

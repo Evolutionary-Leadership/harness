@@ -39,7 +39,7 @@ ROOT=$(CLAUDE_PROJECT_DIR=$START bash "$(dirname -- "${BASH_SOURCE[0]}")/../scri
 MANIFEST="$ROOT/docs/README.md"
 [ -f "$MANIFEST" ] || exit 0
 
-# The manifest names paths relative to the repo (docs/x.md) or to docs/ (x.md).
+# The manifest names paths relative to the repo (docs/<name>.md) or to docs/ (<name>.md).
 REL=${TARGET#"$ROOT"/}
 case "$REL" in
   # A symlinked folder, or a path that climbs: compare the real paths.

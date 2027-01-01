@@ -14,7 +14,7 @@ harness handles the rest of the ceremony.
 
 ## Start here
 
-Three steps, about ten minutes, no config files to write.
+Four steps, about ten minutes, no config files to write.
 
 1. **Click "Use this template"** and create your repository. Leave
    `preprod` as the default branch; that is where your work lands.
@@ -25,7 +25,12 @@ Three steps, about ten minutes, no config files to write.
    Railway project, was installed for selected repositories, add this
    one (or switch the app to all repositories) before `/setup`, or its
    pushes and deploys never reach the repository.
-3. **Run `/setup`.** It asks a handful of short questions, pushes one
+3. **Add the repository secret `PAT_TOKEN`**, a GitHub token the workflows
+   merge and release with. Every project needs it; one that deploys to
+   Railway needs `RAILWAY_ACCOUNT_TOKEN` as well. The
+   [first-time guide](https://www.harnesscompanion.com/firsttime#pat) shows
+   how to make both.
+4. **Run `/setup`.** It asks a handful of short questions, pushes one
    commit, and deletes itself. That is the whole installation.
 
 When `/setup` signs off, start a fresh chat, type `/feature`, and

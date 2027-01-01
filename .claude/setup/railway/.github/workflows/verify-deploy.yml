@@ -164,7 +164,11 @@ jobs:
               *) echo "::notice::$REF_NAME deploys to no environment; nothing to verify."; exit 0 ;;
             esac
             LABEL=$ENVIRONMENT; RAILWAY_NAME=$ENVIRONMENT
-            URL=$(bash .claude/scripts/environment-url.sh "$ENVIRONMENT" || true)
+            # Exit 3 is an address where nothing runs: still the one to check,
+            # so a dead app is as red as before, with the other cause named.
+            FOUND=0
+            URL=$(bash .claude/scripts/environment-url.sh "$ENVIRONMENT" 2> /tmp/address) || FOUND=$?
+            [ "$FOUND" != 3 ] || sed 's/^environment-url: /::warning::/' /tmp/address
             SHA="$PUSHED_SHA"
             [ -n "$URL" ] || echo "::notice::No $KEY line in .harness-version or in this repository's history (Railway bootstrap not finished); nothing to verify."
           fi

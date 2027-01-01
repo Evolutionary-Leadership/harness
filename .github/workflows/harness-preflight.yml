@@ -4,8 +4,9 @@ name: "0. Harness preflight (verifies tokens before /setup mutates anything)"
 # BEFORE /setup commits anything. Secret values are unreadable from outside
 # Actions (and the gh CLI does not exist on claude.ai/code, where scaffold
 # sessions run), so the only honest check is a workflow that uses the
-# tokens: Railway's API for RAILWAY_ACCOUNT_TOKEN, and a create-then-delete
-# probe of a throwaway secret for PAT_TOKEN. The result comes back as a
+# tokens: Railway's API for RAILWAY_ACCOUNT_TOKEN, and for PAT_TOKEN a
+# create-then-delete probe of a throwaway secret and a request for a pull
+# request that cannot be made. The result comes back as a
 # commit on preprod whose body /setup parses, the same git-poll pattern as the
 # bootstrap cleanup commit (forge decision records 0004 and 0009).
 #
@@ -80,6 +81,7 @@ jobs:
 
           RAILWAY_RESULT="ok"
           PAT_SECRETS="ok"
+          PAT_PULLS="ok"
           WORKSPACE_LINES=""
           DETAIL=""
 
@@ -111,16 +113,30 @@ jobs:
 
           if [ -z "$PAT_TOKEN" ]; then
             PAT_SECRETS="missing"
+            PAT_PULLS="missing"
           else
             if gh secret set HARNESS_PREFLIGHT_PROBE --repo "$REPO" --body ok 2>/dev/null; then
               gh secret delete HARNESS_PREFLIGHT_PROBE --repo "$REPO" 2>/dev/null || true
             else
               PAT_SECRETS="denied"
             fi
+            # Ask for a pull request from a branch that is not there. GitHub
+            # looks at the right first: without it the answer is 403 (or 404),
+            # with it 422, because there is nothing to open one from. So nothing
+            # is ever made. Any other answer says nothing about the token and is
+            # reported as it is, not as a refusal.
+            CODE=$(curl -s -o /dev/null -w '%{http_code}' -m 20 -X POST "https://api.github.com/repos/$REPO/pulls" \
+              -H "Authorization: Bearer $PAT_TOKEN" -H "Accept: application/vnd.github+json" \
+              -d '{"title":"harness preflight","head":"harness-preflight-no-such-branch","base":"preprod"}' || true)
+            case "$CODE" in
+              422) ;;
+              401|403|404) PAT_PULLS="denied" ;;
+              *) PAT_PULLS="unknown (GitHub answered ${CODE:-nothing})" ;;
+            esac
           fi
 
           VERDICT="pass"
-          if [ "$RAILWAY_RESULT" != "ok" ] || [ "$PAT_SECRETS" != "ok" ]; then
+          if [ "$RAILWAY_RESULT" != "ok" ] || [ "$PAT_SECRETS" != "ok" ] || [ "$PAT_PULLS" = "denied" ]; then
             VERDICT="fail"
           fi
 
@@ -130,8 +146,8 @@ jobs:
           # Workspace lines come last: the fixed keys stay at a predictable
           # offset from the subject however many workspaces the account has.
           compose_body() {
-            printf 'preflight: %s\nrailway-token: %s\npat-secrets: %s\n%b' \
-              "$1" "$RAILWAY_RESULT" "$PAT_SECRETS" "$DETAIL"
+            printf 'preflight: %s\nrailway-token: %s\npat-secrets: %s\npat-pull-requests: %s\n%b' \
+              "$1" "$RAILWAY_RESULT" "$PAT_SECRETS" "$PAT_PULLS" "$DETAIL"
             if [ -n "$WORKSPACE_LINES" ]; then
               printf '%s\n' "$WORKSPACE_LINES"
             fi
@@ -192,7 +208,7 @@ jobs:
           fi
 
           if [ "$VERDICT" = "fail" ]; then
-            echo "::error::Preflight failed: railway-token=$RAILWAY_RESULT pat-secrets=$PAT_SECRETS. Fix the token under Settings > Secrets and variables > Actions, then rerun /setup."
+            echo "::error::Preflight failed: railway-token=$RAILWAY_RESULT pat-secrets=$PAT_SECRETS pat-pull-requests=$PAT_PULLS. Fix the token under Settings > Secrets and variables > Actions, then rerun /setup."
             exit 1
           fi
-          echo "Preflight passed: both tokens verified."
+          echo "Preflight passed: railway-token=$RAILWAY_RESULT pat-secrets=$PAT_SECRETS pat-pull-requests=$PAT_PULLS."

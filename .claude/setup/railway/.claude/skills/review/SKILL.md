@@ -2,7 +2,7 @@
 name: review
 description: Submit a PR for team review (without auto-merge). Use when the user says "submit for review", "create a PR", or invokes /review.
 argument-hint: "[optional: PR title]"
-allowed-tools: Bash(git *), Bash(bash .claude/scripts/set-feature-name.sh *), Bash(node scripts/check-docs.mjs*), Read, Write, Glob, Grep
+allowed-tools: Bash(git *), Bash(bash .claude/scripts/set-feature-name.sh *), Bash(node scripts/check-docs.mjs*), Bash(node .claude/scripts/check-docs.mjs*), Read, Write, Glob, Grep
 ---
 
 # Submit for review
@@ -70,7 +70,7 @@ agent reading them. The audit runs once per diff, so read the feature context
 - **It has none** (this skill was invoked outside `/feature`): scope the
   audit with the checker, then run the agent only when there is scope.
 
-      node scripts/check-docs.mjs --diff origin/preprod
+      node .claude/scripts/check-docs.mjs --diff origin/preprod
 
   When it prints `nothing`, the verdict is `nothing to update`: record it at
   step 5 and skip the agent. Otherwise launch the docs-updater agent with the

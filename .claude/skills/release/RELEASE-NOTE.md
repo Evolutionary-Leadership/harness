@@ -48,6 +48,13 @@ its two markers: `factory only, omit from the note` (that version changed
 nothing under `templates/`, so its prose stays out) and `railway only`
 (those bullets carry the prefix).
 
+## What the site says
+
+Where `docs/setup-prompt.md` has a section "What the site says about the
+harness", go through its table once the note is accepted. Name every row this
+release changes in the closing block, under `Act later`, with what has to
+change on the site; say "no row" when there is none.
+
 ## When the draft could not be written
 
 **A non-zero exit from `--draft` means it could not write the note.** The

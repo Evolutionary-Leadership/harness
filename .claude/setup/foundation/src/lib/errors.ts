@@ -63,10 +63,21 @@ export function isDomainError(error: unknown): error is DomainError {
 /** Postgres unique_violation. Useful for turning a race into a ConflictError. */
 export const PG_UNIQUE_VIOLATION = "23505";
 
+/**
+ * The Postgres code of an error, read from the error and from its causes.
+ * Drizzle wraps what the driver throws (`DrizzleQueryError`, the driver's error
+ * as its `cause`), so `.code` on the outermost error alone misses every one.
+ */
+export function pgErrorCode(error: unknown): string | null {
+  let current: unknown = error;
+  for (let depth = 0; depth < 5 && typeof current === "object" && current !== null; depth++) {
+    const code = (current as { code?: unknown }).code;
+    if (typeof code === "string") return code;
+    current = (current as { cause?: unknown }).cause;
+  }
+  return null;
+}
+
 export function isUniqueViolation(error: unknown): boolean {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    (error as { code?: unknown }).code === PG_UNIQUE_VIOLATION
-  );
+  return pgErrorCode(error) === PG_UNIQUE_VIOLATION;
 }

@@ -121,7 +121,7 @@ need_value() {
 
 # The probe lines a preflight result body carries, and its verdict.
 probe_lines() {
-  printf '%s\n' "$1" | grep '^railway-token: \|^pat-secrets: \|^pat-workflows: ' || true
+  printf '%s\n' "$1" | grep '^railway-token: \|^pat-secrets: \|^pat-pull-requests: \|^pat-workflows: ' || true
 }
 verdict_of() {
   printf '%s\n' "$1" | grep '^preflight: ' | head -1 | sed 's/^preflight: //'
@@ -479,6 +479,8 @@ cmd_prepare() {
         ws_count=$(printf '%s\n' "$ws_lines" | wc -l | tr -d ' ')
       fi
       status_lines_verbatim "$ws_lines"
+      # A right the preflight could not tell is passed on, not called good.
+      status_lines_verbatim "$(probe_lines "$body" | grep ': unknown' || true)"
       status_add "workspace-count" "$ws_count"
     else
       local probes

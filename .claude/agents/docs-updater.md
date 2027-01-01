@@ -47,7 +47,7 @@ Also read, when present:
 ## Step 1: establish scope
 
 - **Scoped audit** (what `/feature` phase 4, `/to-preprod` and `/review`
-  dispatch when `scripts/check-docs.mjs --diff` found something): the prompt
+  dispatch when `.claude/scripts/check-docs.mjs --diff` found something): the prompt
   carries a section headed `## Scope (from check-docs --diff)`, one line per
   item in the checker's own format (`doc:` an architecture doc whose
   `sources:` glob matched a changed path, `count:` a surface-count directive

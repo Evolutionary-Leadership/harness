@@ -50,6 +50,10 @@ import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join, relative, dirname, resolve, sep, extname, basename } from "node:path";
 
+// Not through `console`: a project may lint this file with `no-console`.
+const print = (line) => void process.stdout.write(`${line}\n`);
+const complain = (line) => void process.stderr.write(`${line}\n`);
+
 const ROOT = process.cwd();
 const argv = process.argv.slice(2);
 // `--diff <ref>` and `--diff=<ref>` both work; the ref is not a flag.
@@ -66,7 +70,7 @@ const QUIET = args.has("--quiet");
 // reads the event name itself. `--strict` forces the blocking form anywhere.
 const STRICT = args.has("--strict") || process.env.GITHUB_EVENT_NAME === "pull_request";
 if (DIFF_REF === "") {
-  console.error("check-docs: --diff needs a ref (a branch, tag or commit)");
+  complain("check-docs: --diff needs a ref (a branch, tag or commit)");
   process.exit(1);
 }
 
@@ -292,8 +296,8 @@ const INDEX = "docs/README.md";
 const hasDocsDir = docFiles.length > 0;
 
 if (!hasDocsDir) {
-  if (DIFF_REF !== null) console.log("nothing");
-  else if (!QUIET) console.log("check-docs: no docs/ directory found, nothing to check.");
+  if (DIFF_REF !== null) print("nothing");
+  else if (!QUIET) print("check-docs: no docs/ directory found, nothing to check.");
   process.exit(0);
 }
 
@@ -307,8 +311,14 @@ if (!hasDocsDir) {
 // runs only when the list is not `nothing`.
 
 if (DIFF_REF !== null) {
+  // Node stops at 1 MB of output by itself, and a harness upgrade is more.
   const gitOut = (...gitArgs) =>
-    execFileSync("git", gitArgs, { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    execFileSync("git", gitArgs, { cwd: ROOT, encoding: "utf8", maxBuffer: 1 << 28, stdio: ["ignore", "pipe", "pipe"] });
+  process.on("uncaughtException", (e) => {
+    const why = String(e.stderr || e.message).trim().split("\n").pop();
+    complain(`check-docs: --diff ${DIFF_REF}: ${why.slice(0, 200)}. The scope is not known, so this is not "nothing".`);
+    process.exit(1);
+  });
   // The merge base is what `<ref>...HEAD` compares against, and comparing the
   // working tree to it counts uncommitted work too.
   let base;
@@ -318,7 +328,7 @@ if (DIFF_REF !== null) {
     try {
       base = gitOut("rev-parse", "--verify", "--quiet", `${DIFF_REF}^{commit}`).trim();
     } catch {
-      console.error(`check-docs: --diff ${DIFF_REF}: not a commit in this repository`);
+      complain(`check-docs: --diff ${DIFF_REF}: not a commit in this repository`);
       process.exit(1);
     }
   }
@@ -370,13 +380,18 @@ if (DIFF_REF !== null) {
   };
   const added = new Set();
   const removed = new Set();
-  for (const line of gitOut("diff", base).split("\n")) {
-    if (line.startsWith("+++") || line.startsWith("---")) continue;
+  // What the check does not read, the scope does not name: a path in a file of
+  // the harness is no claim about this project's docs.
+  const hidden = (p) => p.split("/").some((part) => SKIP_DIRS.has(part)) || ignoreGlobs.some((re) => re.test(p));
+  let skip = false;
+  for (const line of gitOut("diff", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", base).split("\n")) {
+    if (line.startsWith("diff --git ")) skip = hidden(line.slice(line.lastIndexOf(" b/") + 3));
+    if (skip || line.startsWith("+++") || line.startsWith("---")) continue;
     if (line.startsWith("+")) collect(line.slice(1), added);
     else if (line.startsWith("-")) collect(line.slice(1), removed);
   }
   for (const p of untracked) {
-    if (!(p.endsWith(".md") || SOURCE_EXT.has(extname(p)))) continue;
+    if (hidden(p) || !(p.endsWith(".md") || SOURCE_EXT.has(extname(p)))) continue;
     try {
       collect(read(join(ROOT, p)), added);
     } catch {
@@ -385,7 +400,7 @@ if (DIFF_REF !== null) {
   }
   for (const r of [...added].sort()) if (!removed.has(r)) findings.push(`ref: ${r}`);
 
-  console.log(findings.length ? findings.join("\n") : "nothing");
+  print(findings.length ? findings.join("\n") : "nothing");
   process.exit(0);
 }
 
@@ -620,16 +635,16 @@ const fmt = (list, label) =>
   list.map((item) => `  ${item.label ?? label} ${item.file}: ${item.msg}`).join("\n");
 
 if (!QUIET || errors.length || warnings.length) {
-  console.log(`check-docs: scanned ${docFiles.length} doc(s), ${sourceFiles.length} source file(s)`);
+  print(`check-docs: scanned ${docFiles.length} doc(s), ${sourceFiles.length} source file(s)`);
 }
 if (warnings.length) {
-  console.log(`\n${warnings.length} warning(s):`);
-  console.log(fmt(warnings, "WARN "));
+  print(`\n${warnings.length} warning(s):`);
+  print(fmt(warnings, "WARN "));
 }
 if (errors.length) {
-  console.log(`\n${errors.length} error(s):`);
-  console.log(fmt(errors, "ERROR"));
-  console.log("\nDocs are out of sync with the codebase. Fix the errors above or run /document check.");
+  print(`\n${errors.length} error(s):`);
+  print(fmt(errors, "ERROR"));
+  print("\nDocs are out of sync with the codebase. Fix the errors above or run /document check.");
   process.exit(WARN_ONLY ? 0 : 1);
 }
-if (!QUIET) console.log("check-docs: OK");
+if (!QUIET) print("check-docs: OK");

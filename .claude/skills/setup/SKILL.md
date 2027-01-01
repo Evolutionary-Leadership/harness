@@ -73,7 +73,7 @@ Run `bash .claude/scripts/setup.sh guard` and branch on `outcome:`:
 - **`retry-after-failed-preflight`**: a previous session already got as
   far as the secrets check and stopped there. Open by saying so, quote
   the probe lines from the status block (`railway-token:`,
-  `pat-secrets:`, any `pat-workflows:`), and ask whether the token has
+  `pat-secrets:`, `pat-pull-requests:`, any `pat-workflows:`), and ask whether the token has
   been fixed. On a retry: skip Q0 (the first-time question was answered
   last time), treat railway = yes as settled (a preflight only ever
   runs on that path), ask Q2 and Q2b only if `foundation=` and `mcp=`
@@ -120,9 +120,9 @@ most likely first-timer):
    else. It covers the one-time setup end to end.
 3. A short orientation so the page has context: this skill runs once,
    asks a handful of short questions (how many depends on the answers,
-   at most five), pushes a single commit, and deletes itself; a Railway
-   project additionally needs the two repository secrets the guide
-   explains.
+   at most five), pushes a single commit, and deletes itself. Every
+   project needs one repository secret, `PAT_TOKEN`; a Railway project
+   needs `RAILWAY_ACCOUNT_TOKEN` as well. The guide explains both.
 4. End by asking them to prompt exactly this when done reading:
    **"I've read it"**.
 
@@ -271,11 +271,14 @@ runs. Then branch on the final status:
   present (setup does not depend on the branches: the first release needs
   `main`, and a missing `coordination` is made at the first claim). On the
   railway path the block carries `preflight: pass` and the workspace list.
+  A `pat-pull-requests: unknown` line there is worth one sentence: that right
+  could not be tested, and the first merge needs it.
 - **`outcome: sync-missing`**: report the `missing:` files as an
   upstream sync bug and stop. Never recreate missing files by hand;
   they come from the template sync or not at all.
 - **`outcome: preflight-fail`**: print the probe lines from the block
-  verbatim (`railway-token:`, `pat-secrets:`, any `pat-workflows:`),
+  verbatim (`railway-token:`, `pat-secrets:`, `pat-pull-requests:`, any
+  `pat-workflows:`),
   point at Settings > Secrets and variables > Actions and the guide
   (www.harnesscompanion.com/firsttime), and STOP before any mutation.
   The user fixes the token and reruns `/setup`; step 1's guard finds
@@ -495,6 +498,11 @@ Shared core, for everyone:
     nobody looks it up.
   - **Not decided yet**: say that the first `/feature` asks for it, once,
     before it starts, and that nothing else waits for it.
+- **When railway = no: `PAT_TOKEN`.** Nothing checked it on this path.
+  Say that the first `/to-preprod` stops without it, so it has to be there
+  before the first feature is merged: a repository secret named `PAT_TOKEN`,
+  made as www.harnesscompanion.com/firsttime#pat describes. Say it also to a
+  returning user, in one line.
 - The production and preprod URLs, when railway = yes, and whether the
   liveness check confirmed production serving (`liveness: live`). Say in
   one line that feature environments are opt-in per feature: `/feature`

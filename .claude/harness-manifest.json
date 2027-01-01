@@ -158,6 +158,11 @@
       "variant": "both"
     },
     {
+      "path": ".claude/scripts/check-docs.mjs",
+      "class": "managed",
+      "variant": "both"
+    },
+    {
       "path": ".claude/scripts/claim-grant.sh",
       "class": "managed",
       "variant": "both"
@@ -219,6 +224,11 @@
     },
     {
       "path": ".claude/scripts/notices.sh",
+      "class": "managed",
+      "variant": "both"
+    },
+    {
+      "path": ".claude/scripts/pat-token.sh",
       "class": "managed",
       "variant": "both"
     },

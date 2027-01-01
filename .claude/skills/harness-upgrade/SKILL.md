@@ -576,7 +576,8 @@ bash .claude/scripts/environment-url.sh production
 
 It finds the address in the bootstrap commit, fetching history if it must.
 Add `production-url: <what it printed>` as its own line, and the same for
-`preprod`. On exit 1 ask the user for the URL (Railway shows it on the app
+`preprod`. On exit 3 nothing runs at what it printed: the app is down or the
+environment was renamed. Do not write that one down. On exit 1 or 3 ask the user for the URL (Railway shows it on the app
 service, under Settings, Networking); leave the line out rather than guess.
 Say which addresses you recorded.
 

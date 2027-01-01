@@ -65,7 +65,9 @@ strand an optimistic row the user can already see. The client shows a toast.
 
 ## Transactions
 
-`runSerializable(db, body)` retries Postgres `40001` (and `40P01`) up to 5 attempts
+`runSerializable(db, body)` retries Postgres `40001` (and `40P01`) up to 5 attempts.
+Drizzle wraps what the driver throws, so read a Postgres code with
+`pgErrorCode(error)`, never with `error.code`: nothing would be retried. It waits
 with jittered backoff.
 
 **Because it retries, every body must be idempotent:**

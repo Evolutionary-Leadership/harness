@@ -168,13 +168,7 @@ jobs:
           # merged with it triggers no downstream workflow (for example
           # harness-version-bump.yml), which silently breaks the dogfooded
           # version-bump chain.
-          if [ -z "${GH_TOKEN:-}" ]; then
-            echo "::error::PAT_TOKEN is missing or empty in repo secrets."
-            echo "::error::This workflow needs a Personal Access Token to push feature/<name>, create the PR and trigger downstream workflows on merge. GITHUB_TOKEN cannot be used as a fallback: a push made with it starts no check run, and PRs merged with it do not trigger workflow runs (e.g. harness-version-bump.yml would never fire)."
-            echo "::error::Fix: Settings -> Secrets and variables -> Actions -> add PAT_TOKEN. Fine-grained PAT scoped to this repo with Contents: read/write, Pull requests: read/write, Workflows: read/write. Classic PAT equivalent: 'repo' + 'workflow' scopes."
-            echo "::error::After the secret is set, re-trigger this workflow from the session: change .pr-description.md, commit it as 'chore: trigger auto-merge to preprod' and push (/to-preprod step 8). A push that leaves that file alone does not start this workflow. Nothing was pushed to feature/<name>, so the signal files are still on the session branch."
-            exit 1
-          fi
+          bash .claude/scripts/pat-token.sh "Then re-trigger this workflow from the session: change .pr-description.md, commit it as 'chore: trigger auto-merge to preprod' and push (/to-preprod step 8). A push that leaves that file alone does not start this workflow. Nothing was pushed to feature/<name>, so the signal files are still on the session branch."
 
           # Merge the session commit, resolving the one class of conflict this
           # chain produces itself. to-preprod strips the signal files from
@@ -304,6 +298,7 @@ jobs:
           # try to push feature/, and one loses with "cannot lock ref".
           # Loop: refetch, merge unless our SHA is already in, strip, push,
           # retry on rejection.
+          PUSH_ERROR=$(mktemp)
           for attempt in 1 2 3 4 5; do
             REMOTE_HEAD=""
             # Decide off the fetch result, not a separate ls-remote probe: a
@@ -319,7 +314,7 @@ jobs:
             fi
 
             if git merge-base --is-ancestor "$CLAUDE_SHA" HEAD 2>/dev/null; then
-              echo "feature/$FEATURE_BRANCH already contains $CLAUDE_SHA; stripping only."
+              echo "$FEATURE_BRANCH already contains $CLAUDE_SHA; stripping only."
             else
               merge_session "$CLAUDE_SHA"
             fi
@@ -328,7 +323,7 @@ jobs:
             # A rerun whose merge and strip both landed already has nothing
             # to push, and the PR step reuses the open PR.
             if [ -n "$REMOTE_HEAD" ] && [ "$(git rev-parse HEAD)" = "$REMOTE_HEAD" ]; then
-              echo "feature/$FEATURE_BRANCH already carries $CLAUDE_SHA with no signal files; nothing to push."
+              echo "$FEATURE_BRANCH already carries $CLAUDE_SHA with no signal files; nothing to push."
               exit 0
             fi
 
@@ -338,20 +333,28 @@ jobs:
             # scratch, which is how a slow run never got anywhere.
             if [ -n "$REMOTE_HEAD" ] && [ "$(git rev-parse 'HEAD^{tree}')" = "$(git rev-parse "$REMOTE_HEAD^{tree}")" ] && checks_under_way "$REMOTE_HEAD"; then
               git reset -q --hard "$REMOTE_HEAD"
-              echo "feature/$FEATURE_BRANCH already carries the same files and its checks are green or running; going on with those."
+              echo "$FEATURE_BRANCH already carries the same files and its checks are green or running; going on with those."
               exit 0
             fi
 
-            if pat_push; then
-              echo "Pushed feature/$FEATURE_BRANCH on attempt $attempt."
+            if pat_push 2> "$PUSH_ERROR"; then
+              echo "Pushed $FEATURE_BRANCH on attempt $attempt."
               exit 0
             fi
 
+            cat "$PUSH_ERROR" >&2
+            # Another try helps against a push that came first, not against a
+            # token that may not do this.
+            if grep -qiE 'Authentication failed|Invalid username or token|Permission to .* denied|not granted|returned error: 40[13]|Resource not accessible|refusing to allow|SAML' "$PUSH_ERROR"; then
+              echo "::error::GitHub refused the push to $FEATURE_BRANCH because of PAT_TOKEN, so this was not tried again: $(grep -iE 'failed|invalid|denied|granted|error: 40|accessible|refusing|SAML' "$PUSH_ERROR" | head -n 1)"
+              echo "::error::Give the token Contents, Pull requests and Workflows: read and write for this repository, or make a new one, and put it in Settings > Secrets and variables > Actions > PAT_TOKEN. Then re-trigger as above: change .pr-description.md and push."
+              exit 1
+            fi
             echo "Push rejected on attempt $attempt (likely raced with claude-to-feature-branch.yml). Refetching and retrying..."
             sleep "$attempt"
           done
 
-          echo "::error::Failed to push feature/$FEATURE_BRANCH after 5 attempts."
+          echo "::error::Failed to push $FEATURE_BRANCH after 5 attempts."
           exit 1
 
       - name: Create PR and gate on CI

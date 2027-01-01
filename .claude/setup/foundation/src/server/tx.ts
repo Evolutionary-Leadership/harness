@@ -1,4 +1,5 @@
 import type { DbClient, DbTransaction } from "@/lib/db";
+import { pgErrorCode } from "@/lib/errors";
 import { logger } from "@/lib/logger";
 
 /** Postgres serialization_failure. The only error class worth retrying here. */
@@ -9,8 +10,7 @@ const DEADLOCK_DETECTED = "40P01";
 const MAX_ATTEMPTS = 5;
 
 function retryableCode(error: unknown): string | null {
-  if (typeof error !== "object" || error === null) return null;
-  const code = (error as { code?: unknown }).code;
+  const code = pgErrorCode(error);
   if (code === SERIALIZATION_FAILURE || code === DEADLOCK_DETECTED) return code;
   return null;
 }

@@ -97,10 +97,14 @@ if [[ "$URL" == production || "$URL" == preprod ]]; then
     echo "verify-deploy: $ENVIRONMENT needs the sha that should be live." >&2
     exit 2
   fi
-  URL=$(bash "$SCRIPT_DIR/environment-url.sh" "$ENVIRONMENT") || {
+  FOUND=0
+  URL=$(bash "$SCRIPT_DIR/environment-url.sh" "$ENVIRONMENT") || FOUND=$?
+  # 3: an address where Railway has nothing running, already said on stderr. It
+  # is still the one to check, and then it is not live.
+  if [[ "$FOUND" != 0 && "$FOUND" != 3 ]]; then
     echo "verify-deploy: the address of $ENVIRONMENT is not known here, so nothing was checked." >&2
     exit 2
-  }
+  fi
 fi
 
 # What this session pushed: the newest commit the Action merges. It ignores a

@@ -26,6 +26,13 @@ jobs:
           fetch-depth: 0
           filter: blob:none
 
+      # Before anything is written: a hotfix that stops halfway on a dead token
+      # leaves its commits on a branch and no fix on main.
+      - name: Is PAT_TOKEN still good
+        env:
+          GH_TOKEN: ${{ secrets.PAT_TOKEN }}
+        run: bash .claude/scripts/pat-token.sh "Then open this run under Actions and choose Re-run all jobs. Nothing was changed or released yet."
+
       - name: Extract hotfix info
         id: hotfix
         # Every step in this job hands a value to its script through env:,

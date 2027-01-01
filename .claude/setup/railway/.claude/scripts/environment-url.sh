@@ -13,7 +13,10 @@
 # missing, the history of preprod is fetched once to find it.
 #
 # Stdout: the URL and nothing else, exit 0. Not known: one line on stderr that
-# says how to record it, exit 1. Exit 2: usage.
+# says how to record it, exit 1. Exit 2: usage. Exit 3: here is the address,
+# and Railway has no app running there. The app can be down, or the environment
+# was renamed and has another address since; stderr says so, and the caller goes
+# on with what it got.
 set -uo pipefail
 
 case "${1-}" in
@@ -26,6 +29,13 @@ cd "$(git rev-parse --show-toplevel 2>/dev/null || echo .)" || exit 1
 
 # The bootstrap writes `(unknown)` when Railway gave it no domain.
 url_only() { tr -d '\r' | sed -nE 's#^(https?://[^[:space:]]+)[[:space:]]*$#\1#p' | head -n 1; }
+
+# Railway's own 404, for an address where no app runs. An app that answers 404
+# itself does not carry this header, and a 502 with it is an app that is there.
+gone() {
+  curl -sS -m 10 -o /dev/null -D - "$1" 2>/dev/null | tr -d '\r' |
+    awk 'tolower($0) ~ /^http\/[0-9.]+ / { code = $2 } tolower($0) ~ /^x-railway-fallback: *true/ { own = 1 } END { exit !(own && code == 404) }'
+}
 
 URL=$(sed -n "s/^$KEY: *//p" .harness-version 2>/dev/null | tail -n 1 | url_only)
 from_history() { git log "$1" --format=%B 2>/dev/null | grep -E "^$IN_HISTORY: " | sed 's/^[a-z-]*: *//' | url_only; }
@@ -45,3 +55,7 @@ if [ -z "$URL" ]; then
   exit 1
 fi
 printf '%s\n' "$URL"
+if gone "$URL"; then
+  echo "environment-url: Railway has no app running at $URL. Is it down? Or was the environment renamed? Then it has another address: Railway shows it on the app service, under Settings, Networking. Write it as '$KEY: https://...' in .harness-version." >&2
+  exit 3
+fi

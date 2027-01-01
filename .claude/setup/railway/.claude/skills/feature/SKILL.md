@@ -343,7 +343,7 @@ turns out to need is claimed through `/document adr <title>` the moment it settl
 `/implement` owns the loop (a commit per ticket), `/tdd` at agreed seams, and the full check
 (`check:` then `tests:` from `.harness-version`).
 
-When the frontier is empty and the full check is green, run `node scripts/check-docs.mjs
+When the frontier is empty and the full check is green, run `node .claude/scripts/check-docs.mjs
 --diff origin/preprod`, then dispatch **in one turn**: `/code-review` (fixed point
 `origin/preprod`; S gets one combined reviewer with the diff, the `## Brief` guardrails and
 the TESTING.md and SECURITY.md excerpts pasted in, M and L the two axes with the diff pasted
