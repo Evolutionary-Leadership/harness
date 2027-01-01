@@ -67,7 +67,7 @@ no path into a service that skips a parse.
 | `BETTER_AUTH_SECRET` is per environment | Minimum 32 characters, enforced by the schema. Generate with `openssl rand -base64 32` |
 | Logs redact | `src/lib/logger.ts` redacts `password`, `token`, `cookie`, and `authorization` |
 | Internals never reach the client | Unrecognised throws are logged server side and flattened to `unexpected` |
-| Known-vulnerable dependencies do not merge | `pnpm check:audit` is on the `check:` line and fails a pull request on a high or critical advisory. The moderates that remain, and why, are in [stack.md](./architecture/stack.md#known-advisories); they are documented, never suppressed with overrides |
+| Known-vulnerable dependencies do not merge, and do not go unheard | `pnpm check:audit` is on the `check:` line and fails a pull request that brings in a high or critical advisory. One that comes out later is an issue within the week (`.github/workflows/dependency-advisories.yml`). The moderates that remain, and why, are in [stack.md](./architecture/stack.md#known-advisories); they are documented, never suppressed with overrides |
 
 ## Demo login
 

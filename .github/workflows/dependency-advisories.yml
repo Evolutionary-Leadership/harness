@@ -1,0 +1,89 @@
+name: Known vulnerabilities
+
+# A vulnerability becomes known on a day nobody pushes. A check on a pull
+# request only sees it when there is one, so a project that quietly runs never
+# hears. This looks once a week, and after a merge that changed a lockfile, and
+# keeps ONE issue: which package, which version solves it, whether Dependabot
+# has a pull request open for it. The issue closes when nothing is left. When
+# the check itself does not work, the issue says so: a red run of a scheduled
+# workflow is seen by no one.
+#
+# It stops no merge. What a pull request may not do is add one, and that is
+# `advisories.mjs gate` in the check: line. The package manager is recognised by
+# its lockfile, as feature-branch-checks.yml does it; a repository without one
+# gets a notice in the log and nothing else.
+#
+# GitHub runs a schedule from the default branch only, and switches it off in a
+# PUBLIC repository that saw no activity for 60 days. It mails the owner then.
+on:
+  schedule:
+    - cron: '23 5 * * 1'
+  push:
+    branches: [preprod]
+    paths:
+      - '**/package-lock.json'
+      - '**/pnpm-lock.yaml'
+      - '**/yarn.lock'
+      - '**/bun.lock'
+      - '**/bun.lockb'
+  workflow_dispatch:
+
+concurrency:
+  # One writer of the issue at a time.
+  group: dependency-advisories
+  cancel-in-progress: false
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v7
+        timeout-minutes: 5
+        with:
+          ref: preprod
+
+      - name: Detect package manager and Node.js version
+        id: pm
+        run: |
+          MANAGER=""
+          if [ -f bun.lockb ] || [ -f bun.lock ]; then MANAGER=bun
+          elif [ -f pnpm-lock.yaml ]; then MANAGER=pnpm
+          elif [ -f yarn.lock ]; then MANAGER=yarn
+          elif [ -f package-lock.json ]; then MANAGER=npm
+          fi
+          NODE=22
+          if [ -f .nvmrc ]; then NODE=$(cat .nvmrc); elif [ -f .node-version ]; then NODE=$(cat .node-version); fi
+          echo "manager=$MANAGER" >> "$GITHUB_OUTPUT"
+          echo "node=$NODE" >> "$GITHUB_OUTPUT"
+
+      # A tool that cannot be set up is a check that does not work, and the
+      # issue has to say that. So none of these ends the job.
+      - name: Setup pnpm
+        if: steps.pm.outputs.manager == 'pnpm'
+        continue-on-error: true
+        uses: pnpm/action-setup@v6
+        timeout-minutes: 3
+
+      - name: Setup Node.js
+        if: steps.pm.outputs.manager != '' && steps.pm.outputs.manager != 'bun'
+        continue-on-error: true
+        uses: actions/setup-node@v7
+        timeout-minutes: 5
+        with:
+          node-version: ${{ steps.pm.outputs.node }}
+
+      - name: Setup Bun
+        if: steps.pm.outputs.manager == 'bun'
+        continue-on-error: true
+        uses: oven-sh/setup-bun@v2
+        timeout-minutes: 3
+
+      - name: Look the packages up and keep the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .claude/scripts/advisories.mjs report

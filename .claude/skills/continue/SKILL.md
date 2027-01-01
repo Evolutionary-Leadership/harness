@@ -2,7 +2,7 @@
 name: continue
 description: Resume work on an in-progress feature branch. Lists active features with their feature context, lets you pick one, and lands you mid-flow with the reasoning intact.
 argument-hint: "[optional: feature name to continue]"
-allowed-tools: Bash(git *), Bash(gh *), Read, Edit, Glob, Grep
+allowed-tools: Bash(git *), Bash(bash .claude/scripts/*), Read, Edit, Glob, Grep
 ---
 
 # Continue an in-progress feature
@@ -27,10 +27,10 @@ For each branch, show the git summary:
       git log "origin/$branch" -1 --format="  Last commit: %s (%cr)"
     done
 
-    gh pr list --base preprod --state open --json number,title,headRefName --jq '.[] | "  PR #\(.number): \(.title) (\(.headRefName))"'
+    bash .claude/scripts/github.sh pulls --base=preprod
 
-(Where `gh` is unavailable, list open PRs per the GitHub MCP note in
-`docs/agents/issue-tracker.md`.)
+The last line says how many were found. **Only `answered: 0` is "none".** When it
+stops with `not answered`, say that the pull requests could not be read, and why.
 
 A change whose last part already merged has no branch here: its slug was
 retired at the merge. Continue it with `/feature`, whose phase 0 section

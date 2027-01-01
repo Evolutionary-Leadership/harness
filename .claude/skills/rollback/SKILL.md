@@ -2,7 +2,7 @@
 name: rollback
 description: Revert production to the previous release tag and create a tracking issue.
 argument-hint: "[optional: tag to revert to, e.g. v1.2.3]"
-allowed-tools: Bash(git *), Bash(gh *), Read, Write, Glob, Grep
+allowed-tools: Bash(git *), Bash(gh api *), Bash(bash .claude/scripts/*), Read, Write, Glob, Grep
 ---
 
 # Rollback production
@@ -81,9 +81,8 @@ full git history (no force push).
 
 ### 3. Create tracking issue
 
-    gh issue create \
-      --title "Rollback: $CURRENT_TAG → $PREVIOUS_TAG" \
-      --body "## Rollback Summary
+    cat > /tmp/rollback.md <<EOF
+    ## Rollback Summary
 
     **From:** $CURRENT_TAG
     **To:** $PREVIOUS_TAG
@@ -97,7 +96,12 @@ full git history (no force push).
     - [ ] Investigate root cause
     - [ ] Fix the issue on preprod
     - [ ] Re-release with fix
-    "
+    EOF
+    gh api -X POST "repos/$(bash .claude/scripts/github.sh repo)/issues" \
+      -f title="Rollback: $CURRENT_TAG to $PREVIOUS_TAG" -F body=@/tmp/rollback.md --jq .html_url
+
+It prints the issue's address. When it is refused, the other routes are in
+`.claude/GITHUB.md`; an issue that could not be made is said, with its text.
 
 ### 4. Inform the user
 

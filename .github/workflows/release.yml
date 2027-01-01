@@ -19,22 +19,26 @@ concurrency:
 jobs:
   release:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     if: "!contains(github.event.head_commit.message, 'chore: remove release signal file')"
     permissions:
       contents: write
       pull-requests: write
     steps:
       - uses: actions/checkout@v7
+        timeout-minutes: 5
         with:
           fetch-depth: 0
           filter: blob:none
 
       - name: Parse release metadata
         id: release
+        env:
+          INPUT_VERSION: ${{ github.event.inputs.version }}
         run: |
           if [ ! -f .release-description.md ]; then
             # workflow_dispatch without signal file, use input version
-            VERSION="${{ github.event.inputs.version }}"
+            VERSION="$INPUT_VERSION"
             if [ -z "$VERSION" ]; then
               echo "::error::No .release-description.md and no version input. Nothing to release."
               exit 1
@@ -61,6 +65,8 @@ jobs:
           awk 'BEGIN{c=0} /^---$/{c++; next} c>=2{print}' .release-description.md > /tmp/release-body.md
 
       - name: Check the downstream release notes
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
         run: |
           set -euo pipefail
 
@@ -93,7 +99,6 @@ jobs:
           # (forge decision record 0024), so the file still holds the last
           # released number. Checking that one passes green while the note
           # this release needs is missing, which is the 0.7.2 failure again.
-          VERSION="${{ steps.release.outputs.version }}"
           VERSION="${VERSION#v}"
           NOTES="release-notes/${VERSION}.md"
 
@@ -119,6 +124,8 @@ jobs:
           hashFiles('.release-description.md') != '' &&
           hashFiles('VERSION') != '' &&
           hashFiles('scripts/release-identity.mjs') != ''
+        env:
+          NEW_VERSION: ${{ steps.release.outputs.version }}
         run: |
           set -euo pipefail
 
@@ -131,7 +138,6 @@ jobs:
           # The release consumes exactly one number, here, so a version that
           # exists is a version that shipped, and the note written moments
           # ago is named for the number this step writes.
-          NEW_VERSION="${{ steps.release.outputs.version }}"
           NEW_VERSION="${NEW_VERSION#v}"
           DATE=$(date +%Y-%m-%d)
 
@@ -420,10 +426,10 @@ jobs:
       - name: Merge preprod into main
         id: direct
         env:
+          VERSION: ${{ steps.release.outputs.version }}
           GH_TOKEN: ${{ secrets.PAT_TOKEN }}
         run: |
           set -uo pipefail
-          VERSION="${{ steps.release.outputs.version }}"
           VERSION="v${VERSION#v}"
 
           git config user.name "github-actions[bot]"
@@ -482,10 +488,9 @@ jobs:
         id: pr
         if: steps.direct.outputs.pushed != 'true'
         env:
+          VERSION: ${{ steps.release.outputs.version }}
           GH_TOKEN: ${{ secrets.PAT_TOKEN }}
         run: |
-          VERSION="${{ steps.release.outputs.version }}"
-
           EXISTING=$(gh pr list --head preprod --base main --state open --json number --jq '.[0].number // empty')
           if [ -n "$EXISTING" ]; then
             PR_NUMBER="$EXISTING"
@@ -499,10 +504,9 @@ jobs:
       - name: Merge release PR
         if: steps.direct.outputs.pushed != 'true'
         env:
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
           GH_TOKEN: ${{ secrets.PAT_TOKEN }}
         run: |
-          PR_NUMBER="${{ steps.pr.outputs.number }}"
-
           # Try auto-merge first (handles repos with required status checks)
           if gh pr merge "$PR_NUMBER" --auto --merge 2>/dev/null; then
             echo "Release PR #$PR_NUMBER set to auto-merge once checks pass."
@@ -525,10 +529,9 @@ jobs:
         id: merged
         if: steps.direct.outputs.pushed != 'true'
         env:
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
           GH_TOKEN: ${{ secrets.PAT_TOKEN }}
         run: |
-          PR_NUMBER="${{ steps.pr.outputs.number }}"
-
           STATE=""
           for i in $(seq 1 30); do
             STATE=$(gh pr view "$PR_NUMBER" --json state --jq .state)
@@ -576,12 +579,11 @@ jobs:
       - name: Create git tag and GitHub Release
         if: steps.direct.outputs.pushed == 'true' || steps.merged.outputs.merged == 'true'
         env:
+          VERSION: ${{ steps.release.outputs.version }}
+          # The commit that landed on main, from whichever path put it there.
+          MERGE_SHA: ${{ steps.direct.outputs.merge_sha || steps.merged.outputs.merge_sha }}
           GH_TOKEN: ${{ secrets.PAT_TOKEN }}
         run: |
-          VERSION="${{ steps.release.outputs.version }}"
-          # The commit that landed on main, from whichever path put it there.
-          MERGE_SHA="${{ steps.direct.outputs.merge_sha || steps.merged.outputs.merge_sha }}"
-
           # --- Refuse to publish an incoherent tag -------------------------
           # Where a version bump workflow maintains a VERSION file, the tag
           # publishes that number rather than carrying one of its own, so
@@ -623,8 +625,8 @@ jobs:
       - name: Clean up orphaned feature branch
         if: steps.release.outputs.cleanup_branch != ''
         run: |
-          BRANCH="${{ steps.release.outputs.cleanup_branch }}"
           echo "Deleting orphaned release branch: $BRANCH"
           git push origin --delete "$BRANCH" || echo "Branch $BRANCH already deleted or not found."
         env:
+          BRANCH: ${{ steps.release.outputs.cleanup_branch }}
           GH_TOKEN: ${{ secrets.PAT_TOKEN }}

@@ -188,8 +188,7 @@ to start building.
 
 `/feature` does NOT start coding on invocation. Phase 0 captures the change
 (title, description, why), mints its change key from `change-prefix:` in
-`.harness-version` (required: without the line `/feature` stops here and
-says so; `registry: off` skips the registry lookup), opens its work item,
+`.harness-version` (when there is none it asks for one, once), opens its work item,
 names the branch (`set-feature-name.sh`, with `--preview=yes` for L or a
 `/review` exit, which provisions Railway in the background), creates the
 feature context and
@@ -324,8 +323,8 @@ registry: off
 agent-authority: release
 ```
 
-`reviewers:` is who `/review` asks. `registry: off` skips the registry lookup
-at Capture. `agent-authority:` grants a session the production-reaching exits
+`reviewers:` is who `/review` asks. `registry: off` says that `change-prefix:` is
+this repository's own and not the System Registry's. `agent-authority:` grants a session the production-reaching exits
 (`release`, `hotfix`, `rollback`) for an unattended run without `--ship`; the
 owner's line, never written by a session.
 
@@ -349,6 +348,7 @@ skill's `SKILL.md` under `.claude/skills/` is its full description.
 
 ## Dependency management
 
-Dependabot (`.github/dependabot.yml`) opens PRs for outdated dependencies.
-When you add a package ecosystem (npm, pip, Docker, Bundler), add its entry
-there so Dependabot monitors it.
+Dependabot (`.github/dependabot.yml`) opens PRs for outdated dependencies; add an
+entry there for each package ecosystem you use (npm, pip, Docker, Bundler).
+`dependency-advisories.yml` keeps one issue about packages with a known high or
+critical vulnerability, looked up every week (npm, pnpm, yarn, bun).

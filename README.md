@@ -63,13 +63,12 @@ ones that apply to your answers so far. Roughly, in order:
   for adding the next one. This is the one answer that is final:
   `/setup` deletes its payloads when it finishes, so a later yes means
   wiring MCP by hand.
-- **What change-key prefix did the System Registry issue for this
-  system?** A short word like `MYPR`; every feature you build gets a key
-  under it (`MYPR-7`), and every branch and environment carries that
-  key. Two other answers are just as normal: "not yet" (most
-  repositories are created before their registry entry exists) and "no,
-  this repository stays off the registry" (an experiment, a throwaway, a
-  private tool). See the next section for what each one costs.
+- **Which prefix do this repository's change keys get?** A short word like
+  `MYPR`; every feature you build gets a key under it (`MYPR-7`), and
+  every branch and environment carries that key. It is the one the System
+  Registry issued for this system, or one of your own when you work
+  without the registry. "Not decided yet" is just as normal: your first
+  feature then asks.
 - **Which Railway workspace?** Only if your Railway account has more
   than one. Nothing is pre-selected.
 
@@ -77,30 +76,27 @@ Until `/setup` runs, the unconfigured Railway machinery, the foundation
 and the MCP layer live inert under `.claude/setup/`. Nothing in there
 can trigger or fail; `/setup` either activates them or deletes them.
 
-## The one thing that can stop your first feature
+## The prefix of your change keys
 
-The change prefix. `/feature` starts by looking for one of two lines in
-`.harness-version`, because every change gets a key under that prefix
-and a key minted under the wrong one cannot be taken back:
+It is one line in `.harness-version`, and it is for good, because the
+keys given out under it stay:
 
 ```
 change-prefix: MYPR
 ```
 
-or, for a repository that deliberately stays off the registry,
+If the System Registry did not issue it, a second line says that it is
+your own, so nobody looks it up:
 
 ```
 registry: off
 ```
 
-If you answered "not yet", `/feature` waits for the first line and
-nothing else is affected (branches, checks, releases and provisioning
-all work); anyone can add it, in any session, once the registry has
-issued your prefix. If you answered "no registry", `/setup` wrote the
-second line and your first feature starts at once; registering later is
-replacing that line with the first. Never guess a prefix or derive one
-from the repository name. `/setup` tells you which state you are in
-before it signs off.
+`/setup` writes what applies when you give it a prefix. If you answered "not
+decided yet", your first `/feature` asks, once, and writes it for you.
+Nothing else waits for it. Choose a prefix that none of your other
+repositories uses, and do not take it from the repository's name without
+thinking: it cannot be changed later without starting a second series.
 
 ## The workflow you end up with
 

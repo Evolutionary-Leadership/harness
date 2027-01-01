@@ -109,7 +109,7 @@ the test claims carry:
 
    Post `/tmp/evidence.md` as a comment on the work item `LANDING.md` is
    about to close (the first change key's, when there are several;
-   `mcp__github__add_issue_comment`) and take the comment's URL.
+   `.claude/GITHUB.md` has the act) and take the comment's URL.
 
 2. Once more with that URL as `--evidence`, stdout to
    `/tmp/test-claims.jsonl`. Each line is one claim under the key

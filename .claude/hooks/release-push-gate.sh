@@ -13,7 +13,7 @@ set -uo pipefail
 # and `release-authority.sh verify` passes. A piece the rule would not match
 # is none of this hook's business.
 #
-# mcp__github__push_files. Never a `permissions.allow` entry, since it can
+# The GitHub MCP tool push_files, under any connector's name. Never a `permissions.allow` entry, since it can
 # write any branch of any repository the token reaches. This hook prints an
 # `allow` decision only for the release commit: `branch` `preprod`, `owner`
 # and `repo` naming this clone's `origin`, files `.release-description.md`
@@ -59,7 +59,7 @@ case "$TOOL" in
     done <<< "$PIECES"
     exit 0
     ;;
-  mcp__github__push_files) ;;
+  mcp__*__push_files) ;;
   *) exit 0 ;;
 esac
 

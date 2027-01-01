@@ -25,6 +25,7 @@ request to build: phase 0 sizes it and names the branch (`set-feature-name.sh`)
 before the first push, so the feature branch gets a meaningful name instead of
 the session's codename. `/feature #<issue>` picks up a `/brainstorm` idea
 issue; `/continue` resumes an in-flight feature via its feature context.
+Pass on what `bash .claude/scripts/notices.sh` prints (often nothing) in `Good to know`.
 
 ## Step 1b: Know where the facts live
 

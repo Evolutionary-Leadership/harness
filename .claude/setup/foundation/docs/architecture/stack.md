@@ -100,9 +100,10 @@ its recheck and finding the reason gone.
 
 ## Known advisories
 
-`pnpm check:audit` (`pnpm audit --audit-level=high`) runs on every pull request
-through the `check:` line and fails on a high or critical advisory. Three
-moderate advisories remain, all in development tooling, documented rather than
+`pnpm check:audit` runs on every pull request through the `check:` line and fails
+on a high or critical advisory the change brings in. One that comes out later is
+found by `.github/workflows/dependency-advisories.yml`, which keeps one issue about
+it. `pnpm audit` lists everything. Three moderate advisories remain, all in development tooling, documented rather than
 suppressed:
 
 | Advisory | Reaches us through | Why it stays |

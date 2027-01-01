@@ -23,10 +23,12 @@ jobs:
   sync:
     if: github.event.deleted != true
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v7
+        timeout-minutes: 5
         with:
           # Enough history to find the newest commit that touched the file,
           # whose body is the sentence the cockpit reports.

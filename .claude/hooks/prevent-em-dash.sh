@@ -14,8 +14,10 @@ set -uo pipefail
 #                    `--notes` flag. A plain command line (grep, sed, cat,
 #                    a path) is never scanned, so the hook costs nothing on
 #                    the calls that make up most of a session.
-#   mcp__github__*   every string value in tool_input, recursively: an issue
-#                    body, a comment, a PR title, a pushed file's content.
+#   a GitHub MCP     every string value in tool_input, recursively: an issue
+#   write tool       body, a comment, a PR title, a pushed file's content.
+#                    Known by its ending: the prefix is the connector's name,
+#                    which differs per environment.
 #   anything else    not scanned.
 #
 # One jq invocation does the selection and the test. Malformed input is
@@ -31,7 +33,7 @@ printf '%s' "$INPUT" | jq -e '
       elif $tool == "Edit" then ($in.new_string // "")
       elif $tool == "Bash" then
         (($in.command // "") | if test("<<|(^|\\s)-m\\s|--message|--body|--title|--notes") then . else "" end)
-      elif ($tool | startswith("mcp__github__")) then
+      elif ($tool | test("^mcp__github__|^mcp__.*__(create_or_update_file|push_files|issue_write|add_issue_comment|update_issue_comment|create_pull_request|update_pull_request)$")) then
         ([$in | .. | strings] | join("\n"))
       else ""
       end

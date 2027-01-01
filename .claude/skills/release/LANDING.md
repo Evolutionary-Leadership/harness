@@ -30,7 +30,7 @@ here first and closes nothing on a pending deploy.
 ## Find the changes this release shipped
 
 For every pull request in the step 3 blast radius (the `(#NN)` references),
-read its body (`mcp__github__pull_request_read`) and take the change key and
+read its body (`.claude/GITHUB.md`) and take the change key and
 work item from its `## Spec` section, where `/to-preprod` and `/review` name
 them as `<KEY>: <title>` (#N). A body that predates that line: take the work
 item from its `Why:` line (its title, `<KEY>: ...`, carries the key), else

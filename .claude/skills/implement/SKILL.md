@@ -48,8 +48,8 @@ For each one:
 5. Mark the ticket done when its acceptance criteria are met, so the
    frontier stays honest, and **report the close**:
 
-   - **Checklist:** one update of the work item's body (`gh issue edit
-     --body`, or `issue_write` update where `gh` is absent) that turns the
+   - **Checklist:** one update of the work item's body (`gh api -X PATCH`,
+     in `.claude/GITHUB.md`) that turns the
      line's `- [ ]` into `- [x]` and appends the result of the ticket's
      tests: ` [check: green]`. A ticket the session leaves with its tests
      still failing is ticked ` [check: red]` only as it stands down, so a

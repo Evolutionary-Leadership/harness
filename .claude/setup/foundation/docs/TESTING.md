@@ -66,12 +66,12 @@ One Postgres per run, one database per file.
 `tests/integration/helpers/global-setup.ts` runs once, before the project's files:
 it adopts the server at `TEST_DATABASE_URL` or starts one Testcontainers Postgres
 16, applies every migration from scratch into a template database
-(`template_app`), and exports the server URL to the workers, through `process.env`
+(`template_app_<run>`, a name of the run's own, so two runs can share a server), and exports the server URL to the workers, through `process.env`
 (the workers fork after it runs, so they and any subprocess a test spawns inherit
 it) and through Vitest's `provide()`.
 
 `tests/integration/helpers/database.ts` is what each file calls in `beforeAll`:
-`CREATE DATABASE test_<id> TEMPLATE template_app`, dropped again in `afterAll`.
+`CREATE DATABASE test_<id> TEMPLATE template_app_<run>`, dropped again in `afterAll`.
 Files never share a database, which is why the project runs them in parallel
 (`fileParallelism: true`). Between tests, `TRUNCATE ... RESTART IDENTITY CASCADE`
 and a re-seed of the fixture users. Fixture rows reference real user ids and the

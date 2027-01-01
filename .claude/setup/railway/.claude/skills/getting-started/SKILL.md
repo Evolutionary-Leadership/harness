@@ -22,10 +22,10 @@ through the gated phases its size tier selects.
 
 A message describing something buildable is the *input* to `/feature`, not a
 request to build: phase 0 sizes it and names the branch (`set-feature-name.sh`)
-before the first push, so the feature branch (and its Railway environment,
-when `.harness-feature` carries `preview: yes`: L tier or `/review`) gets a
-meaningful name, not the session's codename. `/feature #<issue>` picks up a
-`/brainstorm` idea issue; `/continue` resumes a feature via its feature context.
+before the first push, so the feature branch (and its Railway environment, for an
+L or a `/review`) gets a meaningful name, not the session's codename. `/feature #<issue>`
+picks up a `/brainstorm` idea issue; `/continue` resumes a feature via its context.
+Pass on what `bash .claude/scripts/notices.sh` prints (often nothing) in `Good to know`.
 
 ## Step 1b: Know where the facts live
 

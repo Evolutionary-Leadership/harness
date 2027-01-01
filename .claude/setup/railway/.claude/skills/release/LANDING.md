@@ -22,13 +22,14 @@ until it is an ancestor, capped at about ten minutes. On timeout stop, per
 
 ## Verify production
 
-The production URL has one home: the `production-url:` line in the body of
-the bootstrap cleanup commit on `preprod` (`chore: remove harness bootstrap
-files (one-time use)`), which `.claude/HARNESS.md` defines as a contract
-parsed by line key:
+Name the environment; its address is the `production-url:` line of
+`.harness-version`, which the script reads for itself:
 
-    PROD_URL=$(git log origin/preprod --format=%B | sed -n 's/^production-url: *//p' | head -1)
-    bash .claude/scripts/verify-deploy.sh "$PROD_URL" "$(git rev-parse origin/main)" production
+    bash .claude/scripts/verify-deploy.sh production "$(git rev-parse origin/main)"
+
+Exit 2 and no verdict means the address is not known. Its message says which
+line to add; ask the user for the URL, never guess it and never fill in another
+environment's. Until then production is not confirmed (below).
 
 Three verdicts, and only one of them stops:
 
@@ -61,7 +62,7 @@ verdict is the failure this whole step exists to prevent.
 ## Find the changes this release shipped
 
 For every pull request in the step 3 blast radius (the `(#NN)` references),
-read its body (`mcp__github__pull_request_read`) and take the change key and
+read its body (`.claude/GITHUB.md`) and take the change key and
 work item from its `## Spec` section, where `/to-preprod` and `/review` name
 them as `<KEY>: <title>` (#N). A body that predates that line: take the work
 item from its `Why:` line (its title, `<KEY>: ...`, carries the key), else

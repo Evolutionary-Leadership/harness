@@ -24,10 +24,12 @@ concurrency:
 jobs:
   harness:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v7
+        timeout-minutes: 5
         with:
           token: ${{ secrets.PAT_TOKEN }}
           fetch-depth: 0
@@ -175,6 +177,21 @@ jobs:
             RAILWAY_PROJECT_ID="$PROJECT_ID" node "$GITHUB_WORKSPACE/.claude/scripts/railway-settings.mjs" \
               apply --environment="$1" --commit="$2" \
               || echo "::warning::The deploy settings of railway.json did not all land on $1. The push that ends this bootstrap tries again; if that run is red too, set them in the Railway dashboard."
+          }
+
+          # Does the app of one environment have storage? Points its five
+          # variables at the bucket and checks that each has a value, or names
+          # the empty ones. Sets STORAGE_ANSWER for the job summary.
+          check_storage() {
+            local out code=0
+            out=$(RAILWAY_PROJECT_ID="$PROJECT_ID" node "$GITHUB_WORKSPACE/.claude/scripts/railway-storage.mjs" \
+              wire --environment="$1" --source="$2" --bucket="$STORAGE_SVC_NAME") || code=$?
+            [ -z "$out" ] || echo "$out"
+            STORAGE_ANSWER=$(echo "$out" | grep '^storage: ' | tail -n1 || true)
+            if [ -z "$STORAGE_ANSWER" ]; then
+              STORAGE_ANSWER="storage: not checked"
+              echo "::warning::The storage of $1 was not checked (exit $code), so it is not known to work."
+            fi
           }
 
           echo "=== Step 0: Read the bootstrap sentinel ==="
@@ -599,8 +616,16 @@ jobs:
             BUCKET_CREATED=true
             echo "Bucket created for production"
           else
-            echo "Warning: Bucket creation for production may have failed."
-            echo "You can create a bucket manually via the Railway dashboard."
+            # A re-run fails here because an earlier one made it. Ask, rather
+            # than call a bucket that exists a failure.
+            HAS_BUCKET=$(gql "query { project(id: \\\"$PROJECT_ID\\\") { buckets { edges { node { name } } } } }" \
+              | jq -r --arg n "$STORAGE_SVC_NAME" '[.data.project.buckets.edges[].node | select(.name == $n)] | length' 2>/dev/null) || HAS_BUCKET=0
+            if [ "${HAS_BUCKET:-0}" -gt 0 ]; then
+              BUCKET_CREATED=true
+              echo "Bucket $STORAGE_SVC_NAME already exists."
+            else
+              echo "::warning::The bucket $STORAGE_SVC_NAME was not created, so the app gets no storage variables, in production and preprod alike. Create one in the Railway dashboard and add its variables to the app service in both environments."
+            fi
           fi
 
           echo ""
@@ -835,31 +860,18 @@ jobs:
           fi  # end PG_DEPLOYED gate
 
           echo ""
-          echo "=== Step 6c: Wire bucket credentials to app service (preprod) ==="
-          BUCKET_REF=$(railref "${STORAGE_SVC_NAME}.BUCKET")
-          ENDPOINT_REF=$(railref "${STORAGE_SVC_NAME}.ENDPOINT")
-          ACCESSKEY_REF=$(railref "${STORAGE_SVC_NAME}.ACCESS_KEY_ID")
-          SECRETKEY_REF=$(railref "${STORAGE_SVC_NAME}.SECRET_ACCESS_KEY")
-          REGION_REF=$(railref "${STORAGE_SVC_NAME}.REGION")
-
-          WIRE_BUCKET_PREPROD=$(curl -s -X POST "$API_URL" \
-            -H "Authorization: Bearer $RAILWAY_ACCOUNT_TOKEN" \
-            -H "Content-Type: application/json" \
-            -d "$(jq -n \
-              --arg pid "$PROJECT_ID" \
-              --arg eid "$PREPROD_ENV_ID" \
-              --arg sid "$SERVICE_ID" \
-              --arg bucket "$BUCKET_REF" \
-              --arg endpoint "$ENDPOINT_REF" \
-              --arg accesskey "$ACCESSKEY_REF" \
-              --arg secretkey "$SECRETKEY_REF" \
-              --arg region "$REGION_REF" \
-              '{query: "mutation($input: VariableCollectionUpsertInput!) { variableCollectionUpsert(input: $input) }", variables: {input: {projectId: $pid, environmentId: $eid, serviceId: $sid, variables: {"AWS_S3_BUCKET_NAME": $bucket, "AWS_ENDPOINT_URL": $endpoint, "AWS_ACCESS_KEY_ID": $accesskey, "AWS_SECRET_ACCESS_KEY": $secretkey, "AWS_DEFAULT_REGION": $region}}}}')")
-          if echo "$WIRE_BUCKET_PREPROD" | jq -e '.errors' > /dev/null 2>&1; then
-            echo "Warning: Failed to wire bucket credentials to preprod app service:"
-            echo "$WIRE_BUCKET_PREPROD" | jq '.errors'
-          else
-            echo "Set bucket credentials on app service (preprod)"
+          echo "=== Step 6c: Storage, in both environments ==="
+          # References to a bucket that does not exist are five empty
+          # variables that look like credentials, so without a bucket there is
+          # nothing to wire. With one, each environment is checked for a value
+          # in all five, and preprod never holds production's own.
+          STORAGE_PROD="storage: no bucket"
+          STORAGE_PREPROD="storage: no bucket"
+          if [ "$BUCKET_CREATED" = true ]; then
+            check_storage production production
+            STORAGE_PROD="$STORAGE_ANSWER"
+            check_storage preprod production
+            STORAGE_PREPROD="$STORAGE_ANSWER"
           fi
 
           echo ""
@@ -960,7 +972,7 @@ jobs:
             echo "Postgres:    FAILED. Deploy manually via Railway dashboard."
           fi
           if [ "$BUCKET_CREATED" = true ]; then
-            echo "Bucket:      Created (credentials auto-injected per environment)"
+            echo "Bucket:      Created. production ${STORAGE_PROD}, preprod ${STORAGE_PREPROD}"
           else
             echo "Bucket:      FAILED. Create manually via Railway dashboard."
           fi
@@ -989,7 +1001,7 @@ jobs:
               echo "| PostgreSQL | **FAILED** (deploy manually) |"
             fi
             if [ "$BUCKET_CREATED" = true ]; then
-              echo "| Bucket | Created |"
+              echo "| Bucket | Created. production ${STORAGE_PROD}, preprod ${STORAGE_PREPROD} |"
             else
               echo "| Bucket | **FAILED** (create manually) |"
             fi
@@ -1017,7 +1029,10 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
-          # Commit body carries the Railway URLs so the /setup spine
+          # The URLs go two places. .harness-version keeps them: it is in every
+          # checkout, also a shallow one, so a release can find production
+          # (.claude/scripts/environment-url.sh). And the commit body carries
+          # them so the /setup spine
           # (.claude/scripts/setup.sh) can read them from a git fetch
           # instead of asking the user to paste from the Job Summary. The
           # subject and the two key: value lines are a PARSED CONTRACT
@@ -1057,6 +1072,14 @@ jobs:
             if [ "$REMOVED" != true ]; then
               return 1
             fi
+            # Only a real address; `(unknown)` is a message for a person.
+            for LINE in "$PROD_LINE" "$PREPROD_LINE"; do
+              case "$LINE" in *": https://"*) ;; *) continue ;; esac
+              grep -q "^${LINE%%:*}:" .harness-version 2>/dev/null && continue
+              [ -z "$(tail -c1 .harness-version 2>/dev/null)" ] || echo >> .harness-version
+              echo "$LINE" >> .harness-version
+              git add .harness-version
+            done
             if ! git commit -q -m "$COMMIT_MSG"; then
               echo "$PROD_LINE"
               echo "$PREPROD_LINE"

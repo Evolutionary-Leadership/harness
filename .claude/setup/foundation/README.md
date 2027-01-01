@@ -39,7 +39,7 @@ default and treats the latter as a foreign origin.
 | `pnpm db:generate` / `db:migrate` / `db:check` / `db:studio` | Drizzle schema and migrations |
 | `pnpm seed` | Idempotent seed, gated on `SEED_DATA=true`, refuses to run on production |
 | `pnpm check:docs` | Mechanical documentation freshness checks, including the stack document against `package.json` |
-| `pnpm check:audit` | `pnpm audit --audit-level=high`: fails on a high or critical advisory |
+| `pnpm check:audit` | Fails when this change brings in a high or critical advisory. `pnpm audit` lists everything |
 
 This is a pnpm project (pinned via `packageManager`). Never run `npm install`, and
 never commit a `package-lock.json`.
@@ -67,8 +67,8 @@ tests: pnpm test:unit
 
 `tests:` runs against a Postgres service of the major in `.postgres-version`.
 **A green PR check means the code typechecks, lints, builds, the docs and the stack
-document are consistent, no high or critical advisory is open, and the unit tier
-passed. The integration and e2e tiers did not run.** Run `pnpm verify` (and
+document are consistent, the change brings in no high or critical advisory, and the
+unit tier passed. The integration and e2e tiers did not run.** Run `pnpm verify` (and
 `pnpm test:e2e` for a journey change) before pushing. Reasoning:
 [ADR 0008](docs/decisions/0008-run-the-unit-tier-in-ci-and-the-integration-tier-with-a-service-container.md).
 

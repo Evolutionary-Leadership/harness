@@ -41,8 +41,10 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+        timeout-minutes: 5
 
       - name: Read check command from .harness-version
         id: config
@@ -53,6 +55,15 @@ jobs:
             exit 0
           fi
           CHECK_CMD=$(grep '^check:' .harness-version | sed 's/^check: *//' || true)
+          # The audit the harness used to write into this line failed every
+          # pull request on the day an advisory came out, whatever it changed.
+          # Where it still stands as the harness wrote it, it is run as "what
+          # does this change add"; advisories.mjs says when, and leaves a
+          # project's own script alone. A script that is not there or breaks
+          # leaves the line as it is.
+          if [ -f .claude/scripts/advisories.mjs ]; then
+            CHECK_CMD=$(node .claude/scripts/advisories.mjs command "$CHECK_CMD" || printf '%s' "$CHECK_CMD")
+          fi
           echo "cmd=$CHECK_CMD" >> "$GITHUB_OUTPUT"
 
       - name: Detect package manager
@@ -96,10 +107,12 @@ jobs:
       - name: Setup pnpm
         if: steps.pm.outputs.manager == 'pnpm'
         uses: pnpm/action-setup@v6
+        timeout-minutes: 3
 
       - name: Setup Node.js
         if: steps.config.outputs.cmd != '' && steps.pm.outputs.manager != '' && steps.pm.outputs.manager != 'bun'
         uses: actions/setup-node@v7
+        timeout-minutes: 5
         with:
           node-version: ${{ steps.node.outputs.version }}
           cache: ${{ steps.pm.outputs.cache }}
@@ -107,8 +120,10 @@ jobs:
       - name: Setup Bun
         if: steps.pm.outputs.manager == 'bun'
         uses: oven-sh/setup-bun@v2
+        timeout-minutes: 3
 
       - name: Install dependencies
+        timeout-minutes: 10
         if: steps.config.outputs.cmd != '' && steps.pm.outputs.install != ''
         run: ${{ steps.pm.outputs.install }}
 
@@ -138,13 +153,15 @@ jobs:
   # cannot fail on the file's contents: a malformed value is passed through
   # with an error annotation, and the image pull then fails the tests job
   # visibly. Failing here instead would leave tests skipped, which the merge
-  # gate reads as a wait, not a red.
+  # gate reads as not begun: it starts the run again once and then refuses.
   postgres-version:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       major: ${{ steps.read.outputs.major }}
     steps:
       - uses: actions/checkout@v7
+        timeout-minutes: 5
         with:
           sparse-checkout: .postgres-version
           sparse-checkout-cone-mode: false
@@ -170,6 +187,7 @@ jobs:
   # duplicated because a template cannot ship a composite action.
   tests:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     needs: postgres-version
     services:
       postgres:
@@ -193,6 +211,7 @@ jobs:
       DATABASE_URL: postgres://postgres:postgres@localhost:5432/app_test
     steps:
       - uses: actions/checkout@v7
+        timeout-minutes: 5
 
       - name: Read tests command from .harness-version
         id: config
@@ -249,10 +268,12 @@ jobs:
       - name: Setup pnpm
         if: steps.pm.outputs.manager == 'pnpm'
         uses: pnpm/action-setup@v6
+        timeout-minutes: 3
 
       - name: Setup Node.js
         if: steps.config.outputs.cmd != '' && steps.pm.outputs.manager != '' && steps.pm.outputs.manager != 'bun'
         uses: actions/setup-node@v7
+        timeout-minutes: 5
         with:
           node-version: ${{ steps.node.outputs.version }}
           cache: ${{ steps.pm.outputs.cache }}
@@ -260,8 +281,10 @@ jobs:
       - name: Setup Bun
         if: steps.pm.outputs.manager == 'bun'
         uses: oven-sh/setup-bun@v2
+        timeout-minutes: 3
 
       - name: Install dependencies
+        timeout-minutes: 10
         if: steps.config.outputs.cmd != '' && steps.pm.outputs.install != ''
         run: ${{ steps.pm.outputs.install }}
 

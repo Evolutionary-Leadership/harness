@@ -1,0 +1,82 @@
+{
+  "_about": "The harness's own hooks as this version wires them in .claude/settings.json, and under `older` what it wired otherwise before. harness-hooks.mjs reads it. Replaced on every upgrade: do not edit.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/prevent-em-dash.sh"
+          },
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/protect-frozen-docs.sh"
+          }
+        ]
+      },
+      {
+        "matcher": "Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/prevent-em-dash.sh"
+          },
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/protect-frozen-docs.sh"
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/prevent-em-dash.sh"
+          },
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/release-push-gate.sh"
+          }
+        ]
+      },
+      {
+        "matcher": "mcp__.*__(create_or_update_file|push_files|issue_write|add_issue_comment|update_issue_comment|create_pull_request|update_pull_request)",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/prevent-em-dash.sh"
+          },
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/release-push-gate.sh"
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "startup",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR\"/.claude/scripts/session-start.sh"
+          }
+        ]
+      }
+    ]
+  },
+  "older": [
+    {
+      "event": "PreToolUse",
+      "matcher": "mcp__github__(create_or_update_file|push_files|issue_write|add_issue_comment|update_issue_comment|create_pull_request|update_pull_request)",
+      "script": ".claude/hooks/prevent-em-dash.sh"
+    },
+    {
+      "event": "PreToolUse",
+      "matcher": "mcp__github__(create_or_update_file|push_files|issue_write|add_issue_comment|update_issue_comment|create_pull_request|update_pull_request)",
+      "script": ".claude/hooks/release-push-gate.sh"
+    }
+  ]
+}

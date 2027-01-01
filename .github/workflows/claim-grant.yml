@@ -26,10 +26,16 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: write
+      # The titles of the work items are where the keys that were given out can
+      # still be found: read when the counter is gone, and once where no key was
+      # recorded yet.
+      issues: read
     steps:
       - uses: actions/checkout@v7
+        timeout-minutes: 5
 
       - name: Answer the open requests on coordination
         env:
           JOB_BRANCH: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
         run: bash .claude/scripts/claim-grant.sh

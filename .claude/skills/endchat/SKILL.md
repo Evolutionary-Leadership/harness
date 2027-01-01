@@ -93,9 +93,8 @@ branch through the workflow instead. If this session declared a touched set,
 retire it first, before the second delete above, because the workflow refuses
 a branch that still has one: `bash .claude/scripts/journey.sh retire`, commit,
 and push this branch, which removes the record on `coordination` within a
-minute. Then dispatch it with `mcp__github__actions_run_trigger`: method
-`run_workflow`, workflow `feature-branch-remove.yml`, ref `preprod`, inputs
-`{"branch": "<FEATURE_BRANCH>"}`. It deletes with the repository's PAT, so on
+minute. Then start `feature-branch-remove.yml` by hand (`.claude/GITHUB.md`)
+on ref `preprod` with input `branch=<FEATURE_BRANCH>`. It deletes with the repository's PAT, so on
 Railway the environment goes with the branch.
 
 ### 6. Switch local checkout to preprod

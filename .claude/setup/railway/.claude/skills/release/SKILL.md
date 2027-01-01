@@ -2,7 +2,7 @@
 name: release
 description: Ship preprod to production. Merge preprod onto main, tag a version, and publish a GitHub Release. Production Railway deploys automatically.
 argument-hint: "[optional: major|minor|patch (default: the step 2 proposal)] [--quick]"
-allowed-tools: Bash(git *), Bash(bash .claude/scripts/*), Bash(node scripts/*), Read, Write, Edit, Glob, Grep, AskUserQuestion, mcp__github__push_files, mcp__github__list_pull_requests, mcp__github__pull_request_read, mcp__github__issue_write, mcp__github__add_issue_comment
+allowed-tools: Bash(git *), Bash(gh api *), Bash(bash .claude/scripts/*), Bash(node .claude/scripts/*), Bash(node scripts/*), Read, Write, Edit, Glob, Grep, AskUserQuestion, mcp__github__push_files, mcp__github__list_pull_requests, mcp__github__pull_request_read, mcp__github__issue_write, mcp__github__add_issue_comment
 ---
 
 # Release to production
@@ -133,15 +133,19 @@ fetches again:
 
     git fetch origin preprod main --tags
     LAST_TAG=$(git describe --tags --abbrev=0 origin/main 2>/dev/null || echo "v0.0.0")
-    git log origin/preprod..HEAD --oneline
+    git log origin/preprod..HEAD --oneline -- ':/' ':(top,exclude).harness' \
+      ':(top,exclude).harness-feature' ':(top,exclude).pr-description.md'
+
+The paths leave out the signal of `/to-preprod` and the journey records: those stay on this
+branch after the merge and are no work that still has to land.
 
 **Work out the situation**, because the next steps differ by it:
 
 | Situation | How to tell | What it means |
 |---|---|---|
 | **On `preprod`** | `CURRENT_BRANCH` is `preprod` | The ordinary release. Everything being shipped is already on `preprod` |
-| **Landed feature** | on a `claude/` branch, and `git log origin/preprod..HEAD` is empty | This session's work is already merged. Behaves exactly like the `preprod` case |
-| **Unlanded feature** | on a `claude/` branch with commits not on `preprod` | The chain case: this feature has to reach `preprod` before it can reach `main`. Steps 4 and 5 handle it |
+| **Landed feature** | on a `claude/` branch, and that `git log` is empty | This session's work is already merged. Behaves exactly like the `preprod` case |
+| **Unlanded feature** | on a `claude/` branch, and that `git log` lists commits | The chain case: this feature has to reach `preprod` before it can reach `main`. Steps 4 and 5 handle it |
 
 Anything else (a `feature/` branch, a detached head, a hand-made branch) is
 the unlanded case if it has commits `preprod` does not, else the landed case.
@@ -166,19 +170,22 @@ and the changelog together from the version in the signal file, so one step
 owns all four. **If either is missing, calculate from `$LAST_TAG`:** `major`
 bumps v1.2.3 to v2.0.0, `minor` to v1.3.0, `patch` to v1.2.4.
 
-**Propose the type before anyone picks one.** Scan the range for the words
-a breaking change tends to carry, in subjects and bodies, and new migration
-files for a dropped column:
+**Propose the type before anyone picks one.** A script owns the rule:
 
-    git log "$LAST_TAG"..origin/preprod --format='%h %s%n%b' \
-      | grep -inE '!:|BREAKING|\bdrop\b|\bremove\b|\bretire\b'
-    for f in $(git diff --name-only --diff-filter=A "$LAST_TAG" origin/preprod -- migrations drizzle); do
-      git show "origin/preprod:$f" | grep -in 'DROP COLUMN' | sed "s|^|$f:|"
-    done
+    node .claude/scripts/release-type.mjs "$LAST_TAG" origin/preprod
 
-Any hit proposes `minor` while the current version is below 1.0 and `major`
-from 1.0 on; no hit proposes `patch`. The proposal quotes every matching
-line, so the reader judges the words and not the grep. The type is then
+| The range holds | From 1.0 | Below 1.0 |
+|---|---|---|
+| A breaking change: `!` before the colon, a `BREAKING CHANGE:` line, a migration that drops a column or table | `major` | `minor` |
+| A `feat` | `minor` | `minor` |
+| Neither | `patch` | `patch` |
+
+The harness's own commits count for nothing. The proposal quotes each
+`breaking:` and `feature:` line it rests on, and shows every `look:` line: a
+commit that drops, removes, renames or retires something without being marked
+as breaking, which only a person can judge. On exit 2 there is no proposal;
+say why and ask. In the unlanded case judge this feature's own commits too
+(`origin/preprod..HEAD`), by the same table. The type is then
 settled in this order: a type named in the invocation wins; otherwise the
 proposal stands under `--quick`, under `--ship`, and wherever step 4 asks
 nothing; otherwise step 4's question carries the proposal with its quoted
@@ -370,7 +377,7 @@ Read `PUSH.md` beside this file and work it in order. It verifies the
 authority stamp from `## Authority`, builds the commit (`.release-description.md`,
 plus the release note and `CHANGELOG.md` where steps 7b and 7 produced them,
 never `VERSION`), tries the direct push with a dry run, falls back to
-`mcp__github__push_files` when the git remote refuses, and stands down when the
+the GitHub tool `push_files` when the git remote refuses, and stands down when the
 Claude Code permission layer refuses. **Remember which path took the push**;
 step 10 reports it.
 
@@ -378,7 +385,7 @@ step 10 reports it.
 
 Tell the user:
 - Which path pushed the release commit to `preprod`: the direct push, or
-  `mcp__github__push_files` after the dry run was refused.
+  the GitHub tool `push_files` after the dry run was refused.
 - The `release.yml` workflow will now merge `preprod` onto `main` with
   `--no-ff` (a PR, gated by any required checks, only if that push is
   refused), tag `$NEW_VERSION`, create a GitHub Release, fast-forward `preprod`.

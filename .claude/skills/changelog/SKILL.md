@@ -2,7 +2,7 @@
 name: changelog
 description: Auto-generate or update CHANGELOG.md from merged PRs since the last release tag.
 argument-hint: "[optional: version label, e.g. v1.2.0]"
-allowed-tools: Bash(git *), Bash(gh *), Read, Write, Glob, Grep
+allowed-tools: Bash(git *), Bash(bash .claude/scripts/*), Read, Write, Glob, Grep
 ---
 
 # Generate changelog
@@ -25,12 +25,15 @@ If `$ARGUMENTS` is provided, use it as the version label. Otherwise, use
 **From merged PRs** (preferred, richer descriptions):
 
     if [ -n "$LAST_TAG" ]; then
-      gh pr list --base preprod --state merged --search "merged:>=$(git log -1 --format=%aI $LAST_TAG)" --json number,title,body,labels,mergedAt --jq '.[]'
+      SINCE=$(TZ=UTC git log -1 --date=format-local:%Y-%m-%dT%H:%M:%SZ --format=%cd "$LAST_TAG")
+      bash .claude/scripts/github.sh pulls --state=merged --base=preprod --since="$SINCE" --json
     else
-      gh pr list --base preprod --state merged --limit 50 --json number,title,body,labels,mergedAt --jq '.[]'
+      bash .claude/scripts/github.sh pulls --state=merged --base=preprod --json
     fi
 
-**From commits** (fallback if no PRs found):
+**From commits**, when that ends in `answered: 0`, or when it stops with `not
+answered`. In that last case say that the pull requests could not be read, and
+that the changelog rests on the commits alone:
 
     if [ -n "$LAST_TAG" ]; then
       git log "$LAST_TAG"..origin/preprod --oneline

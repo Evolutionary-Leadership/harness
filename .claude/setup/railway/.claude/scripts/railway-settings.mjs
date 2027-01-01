@@ -42,9 +42,8 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
+import { Refused, Unseen, gql, locate, runCli, sleep } from "./railway-api.mjs";
 
-const API = process.env.RAILWAY_API_URL || "https://backboard.railway.com/graphql/v2";
-const RETRY_MS = Number(process.env.RAILWAY_RETRY_MS ?? 5000);
 const POLL_MS = Number(process.env.RAILWAY_POLL_MS ?? 15000);
 
 // The settings railway.json can make, by the section that holds them. Each
@@ -155,71 +154,6 @@ const SERVING = new Set(["SUCCESS", "SLEEPING"]);
 const GONE = new Set(["REMOVED", "REMOVING"]);
 
 // ---------------------------------------------------------------- Railway
-
-class Unseen extends Error {}
-class Refused extends Error {}
-
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-async function gql(query, variables) {
-  const token = process.env.RAILWAY_ACCOUNT_TOKEN;
-  let why = "";
-  for (let attempt = 1; attempt <= 3; attempt++) {
-    if (attempt > 1) await sleep(RETRY_MS);
-    let body;
-    try {
-      const response = await fetch(API, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ query, variables }),
-        signal: AbortSignal.timeout(30_000),
-      });
-      why = `HTTP ${response.status}`;
-      body = await response.json();
-    } catch (error) {
-      why = error.name === "TimeoutError" ? "no answer in 30s" : why || error.message;
-      continue;
-    }
-    if (body?.errors?.length) throw new Refused(body.errors.map((e) => e.message).join("; "));
-    if (body?.data) return body.data;
-    why = "an answer without data";
-  }
-  throw new Unseen(`Railway gave no usable answer (${why})`);
-}
-
-// The app service: the one that builds from this repository. In a project with
-// a second service (a cache, a worker) "not the database" is not enough to go
-// by, and what is written here reaches production. The name rule is only the
-// fallback for a project whose source Railway does not tell.
-const NOT_THE_APP = /^postgres|(^|-)db$|storage/i;
-
-async function locate(environment) {
-  const project = process.env.RAILWAY_PROJECT_ID;
-  if (!process.env.RAILWAY_ACCOUNT_TOKEN || !project) {
-    throw new Unseen("RAILWAY_ACCOUNT_TOKEN or RAILWAY_PROJECT_ID is not set");
-  }
-  const { environments } = await gql(
-    `query($p: String!) { environments(projectId: $p) { edges { node { id name } } } }`,
-    { p: project },
-  );
-  const env = environments?.edges?.map((edge) => edge.node).find((node) => node.name === environment);
-  if (!env) throw new Unseen(`the project has no environment named '${environment}'`);
-  const data = await gql(
-    `query($e: String!) { environment(id: $e) { serviceInstances { edges { node { serviceId serviceName source { repo } } } } } }`,
-    { e: env.id },
-  );
-  const services = (data.environment?.serviceInstances?.edges ?? []).map((edge) => edge.node);
-  const repository = (process.env.GITHUB_REPOSITORY ?? "").toLowerCase();
-  const ours = services.filter((s) => repository && s.source?.repo?.toLowerCase() === repository);
-  // A repository renamed since still has one service that builds from source.
-  const built = services.filter((s) => s.source?.repo);
-  const found = [ours, built].find((list) => list.length > 0) ?? services.filter((s) => !NOT_THE_APP.test(s.serviceName));
-  if (found.length === 0) throw new Unseen("no service in this environment builds from this repository");
-  if (found.length > 1) {
-    throw new Unseen(`more than one service could be the app (${found.map((s) => s.serviceName).join(", ")}), and the settings of railway.json belong to one. Set them by hand in the Railway dashboard`);
-  }
-  return { p: project, e: env.id, s: found[0].serviceId };
-}
 
 async function readInstance({ e, s }) {
   const data = await gql(
@@ -469,38 +403,15 @@ async function started({ environment, ref, commit, history, wait = 0 }) {
   return NOT_STARTED;
 }
 
-const COMMANDS = { apply, "watch-patterns": watchPatterns, started };
-
-async function main(argv) {
-  const [name, ...rest] = argv;
-  const run = COMMANDS[name];
-  const options = {};
-  for (const arg of rest) {
-    const match = arg.match(/^--(environment|ref|commit|history|wait)=(.*)$/);
-    if (!match) {
-      console.error(`railway-settings: unknown argument: ${arg}`);
-      return 2;
-    }
-    options[match[1]] = match[2];
-  }
-  if (!run || !options.environment || (name === "started" && !options.commit)) {
-    console.error("usage: railway-settings.mjs apply|watch-patterns|started --environment=<name> [--ref=<git ref>] [--commit=<sha>] [--history=<git ref>] [--wait=<seconds>]");
-    return 2;
-  }
-  try {
-    return await run(options);
-  } catch (error) {
-    if (error instanceof Unseen || error instanceof Refused) {
-      console.error(`railway-settings: ${options.environment}: ${error.message}`);
-      if (name === "apply") {
-        say(`::error::${options.environment}: the settings in railway.json were not put on the Railway service: ${error.message}. If the token was refused, renew RAILWAY_ACCOUNT_TOKEN and run this workflow again. ${BY_HAND}`);
-      }
-      return error instanceof Unseen || name !== "apply" ? 3 : 1;
-    }
-    throw error;
-  }
-}
+const COMMANDS = {
+  apply: {
+    run: apply, needs: ["environment"], writes: true,
+    failed: ({ environment }, why) => `::error::${environment}: the settings in railway.json were not put on the Railway service: ${why}. If the token was refused, renew RAILWAY_ACCOUNT_TOKEN and run this workflow again. ${BY_HAND}`,
+  },
+  "watch-patterns": { run: watchPatterns, needs: ["environment"] },
+  started: { run: started, needs: ["environment", "commit"] },
+};
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  process.exitCode = await main(process.argv.slice(2));
+  process.exitCode = await runCli("railway-settings", COMMANDS, ["environment", "ref", "commit", "history", "wait"]);
 }

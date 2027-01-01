@@ -20,19 +20,23 @@ concurrency:
 jobs:
   merge-to-feature:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
       pull-requests: write
     steps:
       - uses: actions/checkout@v7
+        timeout-minutes: 5
         with:
           fetch-depth: 0
           filter: blob:none
 
       - name: Check for release (skip feature branch)
         id: release
+        env:
+          CLAUDE_SHA: ${{ github.sha }}
         run: |
-          if git show ${{ github.sha }}:.release-description.md > /dev/null 2>&1; then
+          if git show "$CLAUDE_SHA:.release-description.md" > /dev/null 2>&1; then
             echo "Release detected, skipping feature branch creation."
             echo "is_release=true" >> "$GITHUB_OUTPUT"
           else
@@ -42,14 +46,19 @@ jobs:
       - name: Extract feature name from branch
         if: steps.release.outputs.is_release != 'true'
         id: feature
+        # The branch name is chosen by whoever pushes, so it comes in as data
+        # and never as part of the script, and only a name made of plain
+        # characters goes on: every later step uses what this one puts out.
+        env:
+          SHA: ${{ github.sha }}
+          BRANCH: ${{ github.ref_name }}
         run: |
-          BRANCH="${{ github.ref_name }}"
           WITHOUT_PREFIX="${BRANCH#claude/}"
           CODENAME="${WITHOUT_PREFIX%-*}"
           # Prefer the committed slug in .harness-feature; fall back to the
           # random session codename. Keep this validation identical to
           # .claude/scripts/resolve-feature-name.sh and the other workflows.
-          SLUG="$(git show "${{ github.sha }}:.harness-feature" 2>/dev/null | head -n1 | tr -d '[:space:]' || true)"
+          SLUG="$(git show "$SHA:.harness-feature" 2>/dev/null | head -n1 | tr -d '[:space:]' || true)"
           if printf '%s' "$SLUG" | grep -Eq '^[a-z0-9][a-z0-9-]{0,40}$' && [ "$SLUG" != preprod ] && [ "$SLUG" != dev ] && [ "$SLUG" != main ]; then FEATURE_NAME="$SLUG"; else FEATURE_NAME="$CODENAME"; fi
           # A branch that named itself and then lost .harness-feature did not
           # choose its codename. The usual way to lose it is merging
@@ -62,19 +71,27 @@ jobs:
           # Commits already on preprod are excluded, so a merged feature's name
           # never binds the next session cut from it. Forge decision record 0042.
           if [ "$FEATURE_NAME" = "$CODENAME" ]; then
-            LOST=$(git log --format=%s "origin/preprod..${{ github.sha }}" 2>/dev/null \
+            LOST=$(git log --format=%s "origin/preprod..$SHA" 2>/dev/null \
               | sed -n 's/^chore: set feature name (\([a-z0-9][a-z0-9-]*\))$/\1/p' | head -n1)
             if [ -n "$LOST" ] && [ "$LOST" != "$CODENAME" ]; then
-              echo "::error::This branch set the feature name '$LOST', but .harness-feature is gone from ${{ github.sha }}, usually because feature/$LOST was merged back after its PR opened. Nothing was created or merged: the codename would have opened feature/$CODENAME beside it. If '$LOST' is this session's feature, restore it without a push of its own ('bash .claude/scripts/set-feature-name.sh --no-push $LOST') and push again; if it arrived with someone else's branch, name this session's own feature instead."
+              echo "::error::This branch set the feature name '$LOST', but .harness-feature is gone from $SHA, usually because feature/$LOST was merged back after its PR opened. Nothing was created or merged: the codename would have opened feature/$CODENAME beside it. If '$LOST' is this session's feature, restore it without a push of its own ('bash .claude/scripts/set-feature-name.sh --no-push $LOST') and push again; if it arrived with someone else's branch, name this session's own feature instead."
               exit 1
             fi
           fi
+          case "$FEATURE_NAME" in
+            "" | -* | *[!A-Za-z0-9._-]*)
+              echo "::error::'$FEATURE_NAME' cannot be used as a feature name: letters, digits, dots, dashes and underscores only. Rename the branch, or name the feature with set-feature-name.sh."
+              exit 1 ;;
+          esac
           echo "name=$FEATURE_NAME" >> "$GITHUB_OUTPUT"
           echo "branch=feature/$FEATURE_NAME" >> "$GITHUB_OUTPUT"
 
       - name: Create feature branch (if new) and merge
         if: steps.release.outputs.is_release != 'true'
         id: merge
+        env:
+          FEATURE_BRANCH: ${{ steps.feature.outputs.branch }}
+          CLAUDE_SHA: ${{ github.sha }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
@@ -134,8 +151,6 @@ jobs:
             git commit --no-edit
           }
 
-          FEATURE_BRANCH="${{ steps.feature.outputs.branch }}"
-          CLAUDE_SHA="${{ github.sha }}"
 
           # Decide off the fetch result, not a separate ls-remote probe: a
           # branch claude-to-preprod.yml creates between the two would pass the
@@ -180,4 +195,6 @@ jobs:
 
       - name: Delete source claude/ branch
         if: steps.release.outputs.is_release != 'true'
-        run: git push origin --delete ${{ github.ref_name }} || true
+        env:
+          BRANCH: ${{ github.ref_name }}
+        run: git push origin --delete "$BRANCH" || true

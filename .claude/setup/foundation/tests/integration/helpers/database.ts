@@ -5,7 +5,7 @@ import postgres from "postgres";
 import { inject } from "vitest";
 import type { DbClient } from "@/lib/db";
 import * as schema from "@/lib/db/schema";
-import { TEMPLATE_DATABASE, withDatabase } from "./global-setup";
+import { withDatabase } from "./global-setup";
 
 /**
  * The integration harness, per file.
@@ -50,8 +50,9 @@ function serverUrl(): string {
 
 export async function setupIntegrationDb(): Promise<IntegrationDb> {
   const server = serverUrl();
-  const template =
-    process.env.TEST_TEMPLATE_DATABASE ?? inject("testTemplateDatabase") ?? TEMPLATE_DATABASE;
+  // The name is this run's own, made up in the main process: only what the
+  // setup exported is right, never the constant as this worker would read it.
+  const template = process.env.TEST_TEMPLATE_DATABASE ?? inject("testTemplateDatabase");
   // A Postgres identifier is at most 63 bytes; this is 37.
   const name = `test_${randomUUID().replaceAll("-", "")}`;
 

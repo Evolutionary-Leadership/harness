@@ -565,32 +565,36 @@ cmd_apply() {
       *) status_add "detail" "unknown argument: $1"; finish "invalid-arguments" 1 ;;
     esac
   done
-  # --registry off says this repository has no System Registry at all, not
-  # "no entry yet": /feature then skips the lookup entirely instead of
-  # stopping at Capture for a prefix that will never come. It contradicts a
-  # prefix, which only a registry can have issued.
+  # --registry off says this repository works without the System Registry, not
+  # "no entry yet": its prefix is then its own, and nobody looks it up. The
+  # two flags belong together. Without a prefix beside it, /feature asks for
+  # one, once (change-prefix.sh).
   case "$REGISTRY" in
     on|off) ;;
     *)
       status_add "detail" "--registry must be on or off: $REGISTRY"
       finish "invalid-arguments" 1 ;;
   esac
-  if [ "$REGISTRY" = off ] && [ -n "$CHANGE_PREFIX" ]; then
-    status_add "detail" "--registry off with --change-prefix: a prefix is something a registry issued, so the two contradict each other"
+  if [ "$REGISTRY" = off ] && [ -n "$SYSTEM_KEY" ]; then
+    status_add "detail" "--registry off with --system-key: that key names a system in the registry this repository works without"
     finish "invalid-arguments" 1
   fi
   # Both identity flags are optional, and a repository whose system is not in
   # the registry yet passes neither: it is then configured exactly as before
-  # this flag existed, and /feature stops at Capture with the line to add. The
-  # shape check is the one registry.sh applies, for the same reason: a change
-  # key is <PREFIX>-<n>, so a prefix carrying a hyphen would make the key
-  # ambiguous about where the prefix ends.
+  # this flag existed, and /feature asks for it once. The shape is the one
+  # claim.sh mints under: a change key is <PREFIX>-<n>, so a prefix carrying a
+  # hyphen would make the key ambiguous about where the prefix ends.
   case "$CHANGE_PREFIX" in
     "") ;;
     *-* | *[[:space:]]* | */*)
       status_add "detail" "--change-prefix carries a hyphen, whitespace or a slash, so <PREFIX>-<n> would be ambiguous: $CHANGE_PREFIX"
       finish "invalid-arguments" 1 ;;
   esac
+  CHANGE_PREFIX=${CHANGE_PREFIX^^}
+  if [ -n "$CHANGE_PREFIX" ] && ! [[ "$CHANGE_PREFIX" =~ ^[A-Z][A-Z0-9]*$ ]]; then
+    status_add "detail" "--change-prefix builds no change key: capitals and digits, starting with a letter, such as MYPR: $CHANGE_PREFIX"
+    finish "invalid-arguments" 1
+  fi
   if [ -n "$SYSTEM_KEY" ] && [ -z "$CHANGE_PREFIX" ]; then
     status_add "detail" "--system-key without --change-prefix: the key records which system the prefix resolved to, so it is meaningless without one"
     finish "invalid-arguments" 1
@@ -674,9 +678,9 @@ cmd_apply() {
   # it. The foundation path also records the two CI gate lines: check: is
   # the chain feature-branch-checks.yml's check job runs on every PR (the
   # workflow installs, so the chain does not; the railway variant builds,
-  # because a deploy is what its merge leads to; check:audit fails the PR on
-  # a high or critical advisory, so the next disclosure surfaces on the
-  # first PR after it), and tests: is the unit
+  # because a deploy is what its merge leads to; check:audit fails a PR
+  # that brings in a high or critical advisory, and one that comes out later is
+  # the weekly dependency-advisories.yml's), and tests: is the unit
   # suite its tests job runs against a Postgres service. The concurrent
   # verification below runs the install, typecheck, lint and check:docs
   # only: it omits the railway build and the tests: line, which the

@@ -93,8 +93,8 @@ not swept, so write nothing and say so.
 
 3. **(dormant)** Write the spec and publish it where the tier table says.
 
-   **S and M:** one update of the work item's body (`gh issue edit --body`,
-   or `issue_write` update where `gh` is absent, per the tracker contract):
+   **S and M:** one update of the work item's body (`gh api -X PATCH`, in
+   `.claude/GITHUB.md`, per the tracker contract):
    read the body, replace the contents of `## Specification` with the spec
    text, and leave every other section as it was. Report that the work
    item now holds the spec; there is no second number to record.

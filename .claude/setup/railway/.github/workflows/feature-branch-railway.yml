@@ -23,17 +23,16 @@ jobs:
     #    feature-context refreshes (see .claude/HARNESS.md).
     #
     # 2. MERGE_SIGNAL is the subject /to-preprod commits when it asks for the
-    #    auto-merge to preprod. Such a push is a teardown, not a provisioning
-    #    event: claude-to-preprod.yml is concurrently deleting the environment,
-    #    stripping the signal files and merging the PR. Running anyway raced
-    #    that cleanup and committed .railway-url back onto the PR head, which
-    #    is how the file reached preprod and then main; and because the teardown
-    #    deletes the environment first, a run whose existence check landed
-    #    after the delete forked preprod into an environment nobody asked for.
+    #    auto-merge to preprod. Such a push ends a feature and provisions
+    #    nothing: claude-to-preprod.yml is concurrently stripping the signal
+    #    files and merging the PR, and the merge deletes the environment
+    #    (feature-merge-cleanup.yml). Running anyway raced that and committed
+    #    .railway-url back onto the PR head, which is how the file reached
+    #    preprod and then main.
     #
     #    /review's subject is deliberately NOT skipped. A review PR keeps its
-    #    environment (claude-to-preprod.yml gates the teardown on the review
-    #    flag), so it still wants provisioning and healing to run.
+    #    environment until it is merged, so it still wants provisioning and
+    #    healing to run.
     #
     #    A third skip is not a subject but a marker: feature environments are
     #    opt-in, and line 2 of .harness-feature at the pushed commit must read
@@ -58,6 +57,7 @@ jobs:
       !startsWith(github.event.workflow_run.head_commit.message, 'chore(context):') &&
       !startsWith(github.event.workflow_run.head_commit.message, 'chore: trigger auto-merge to preprod')
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     permissions:
       contents: write
     env:
@@ -77,8 +77,15 @@ jobs:
     steps:
       - name: Extract feature name from triggering branch
         id: feature
+        # The branch name is chosen by whoever pushes, so it comes in as data
+        # and never as part of the script, and only a name made of plain
+        # characters goes on: every later step uses what this one puts out.
+        env:
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          CHECKS_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
         run: |
-          BRANCH="${{ github.event.workflow_run.head_branch }}"
           WITHOUT_PREFIX="${BRANCH#claude/}"
           CODENAME="${WITHOUT_PREFIX%-*}"
           # This is a workflow_run job: the repo is not checked out yet and the
@@ -86,14 +93,18 @@ jobs:
           # .harness-feature from the triggering commit via the contents API.
           # Keep this validation identical to
           # .claude/scripts/resolve-feature-name.sh and the other workflows.
-          HEAD_SHA="${{ github.event.workflow_run.head_sha }}"
           MARKER="$(curl -fsS \
-            -H "Authorization: Bearer ${{ github.token }}" \
+            -H "Authorization: Bearer $CHECKS_TOKEN" \
             -H "Accept: application/vnd.github.raw" \
-            "https://api.github.com/repos/${{ github.repository }}/contents/.harness-feature?ref=$HEAD_SHA" \
+            "https://api.github.com/repos/$REPO/contents/.harness-feature?ref=$HEAD_SHA" \
             2>/dev/null || true)"
           SLUG="$(printf '%s\n' "$MARKER" | head -n1 | tr -d '[:space:]')"
           if printf '%s' "$SLUG" | grep -Eq '^[a-z0-9][a-z0-9-]{0,40}$' && [ "$SLUG" != preprod ] && [ "$SLUG" != dev ] && [ "$SLUG" != main ]; then FEATURE_NAME="$SLUG"; else FEATURE_NAME="$CODENAME"; fi
+          case "$FEATURE_NAME" in
+            "" | -* | *[!A-Za-z0-9._-]*)
+              echo "::error::'$FEATURE_NAME' cannot be used as a feature name: letters, digits, dots, dashes and underscores only. Rename the branch, or name the feature with set-feature-name.sh."
+              exit 1 ;;
+          esac
           echo "name=$FEATURE_NAME" >> "$GITHUB_OUTPUT"
           echo "branch=feature/$FEATURE_NAME" >> "$GITHUB_OUTPUT"
           # Feature environments are opt-in. Line 2 of the same file at the
@@ -109,14 +120,18 @@ jobs:
 
       - name: Skip provisioning unless the feature opted in to a feature environment
         if: steps.feature.outputs.preview != 'yes'
+        env:
+          FEATURE_BRANCH: ${{ steps.feature.outputs.branch }}
+          FEATURE_NAME: ${{ steps.feature.outputs.name }}
         run: |
-          echo "::notice::No feature environment for ${{ steps.feature.outputs.branch }}: .harness-feature at the pushed commit does not read 'preview: yes' on line 2. Nothing is forked; 'bash .claude/scripts/set-feature-name.sh --preview=yes ${{ steps.feature.outputs.name }}' or /review opts in."
+          echo "::notice::No feature environment for $FEATURE_BRANCH: .harness-feature at the pushed commit does not read 'preview: yes' on line 2. Nothing is forked; 'bash .claude/scripts/set-feature-name.sh --preview=yes $FEATURE_NAME' or /review opts in."
 
       - name: Check if Railway environment already exists
         if: steps.feature.outputs.preview == 'yes' && env.RAILWAY_ACCOUNT_TOKEN != '' && env.RAILWAY_PROJECT_ID != ''
         id: check
+        env:
+          FEATURE_NAME: ${{ steps.feature.outputs.name }}
         run: |
-          FEATURE_NAME="${{ steps.feature.outputs.name }}"
           PROJECT_ID="$RAILWAY_PROJECT_ID"
           API_URL="https://backboard.railway.com/graphql/v2"
 
@@ -135,6 +150,7 @@ jobs:
           fi
 
       - uses: actions/checkout@v7
+        timeout-minutes: 5
         if: steps.feature.outputs.preview == 'yes' && env.RAILWAY_ACCOUNT_TOKEN != '' && env.RAILWAY_PROJECT_ID != ''
         with:
           ref: ${{ steps.feature.outputs.branch }}
@@ -145,9 +161,10 @@ jobs:
 
       - name: Create Railway environment and connect branch
         if: steps.check.outputs.exists != 'true' && steps.feature.outputs.preview == 'yes' && env.RAILWAY_ACCOUNT_TOKEN != '' && env.RAILWAY_PROJECT_ID != ''
+        env:
+          FEATURE_NAME: ${{ steps.feature.outputs.name }}
+          FEATURE_BRANCH: ${{ steps.feature.outputs.branch }}
         run: |
-          FEATURE_NAME="${{ steps.feature.outputs.name }}"
-          FEATURE_BRANCH="${{ steps.feature.outputs.branch }}"
           PROJECT_ID="$RAILWAY_PROJECT_ID"
           API_URL="https://backboard.railway.com/graphql/v2"
 
@@ -293,7 +310,8 @@ jobs:
             gql "mutation { deploymentTriggerUpdate(id: \\\"$TRIGGER_ID\\\", input: { branch: \\\"$FEATURE_BRANCH\\\" }) { id } }"
           done
 
-          # 3b. Wire DATABASE_URL and bucket credentials to app service
+          # 3b. Wire DATABASE_URL to the app service (the bucket has its own
+          # step below, which also runs for an environment that exists)
           # environmentCreate *should* inherit variables from preprod, but Railway
           # reference variables sometimes fail to resolve in forked environments.
           # Explicitly setting them ensures the app works on first deploy.
@@ -322,15 +340,6 @@ jobs:
             echo "Pinned Postgres region to $SERVICE_REGION (feature env)"
           fi
 
-          # Derive storage service name from Railway project name.
-          # Object Storage doesn't appear in project.services GraphQL query.
-          PROJECT_INFO=$(gql "query { project(id: \\\"$PROJECT_ID\\\") { name } }")
-          PROJECT_NAME_RAIL=$(echo "$PROJECT_INFO" | jq -r '.data.project.name // empty')
-          STORAGE_SVC_NAME=""
-          if [ -n "$PROJECT_NAME_RAIL" ]; then
-            STORAGE_SVC_NAME="${PROJECT_NAME_RAIL}-storage"
-          fi
-
           if [ -n "$APP_SERVICE_ID" ]; then
             # Wire DATABASE_URL (Postgres supports cross-service references)
             gql_post "$(jq -n \
@@ -340,30 +349,6 @@ jobs:
               --arg dbref "$PG_REF" \
               '{query: "mutation($input: VariableCollectionUpsertInput!) { variableCollectionUpsert(input: $input) }", variables: {input: {projectId: $pid, environmentId: $eid, serviceId: $sid, variables: {"DATABASE_URL": $dbref}}}}')" > /dev/null
             echo "Set DATABASE_URL on app service for feature environment"
-
-            # Wire bucket credentials via reference variables.
-            # The bucket service exposes: BUCKET, ENDPOINT, REGION,
-            # ACCESS_KEY_ID, SECRET_ACCESS_KEY. We set these as references
-            # on the app service (same as Railway's "Add to Service").
-            if [ -n "$STORAGE_SVC_NAME" ]; then
-              BUCKET_REF=$(railref "${STORAGE_SVC_NAME}.BUCKET")
-              ENDPOINT_REF=$(railref "${STORAGE_SVC_NAME}.ENDPOINT")
-              ACCESSKEY_REF=$(railref "${STORAGE_SVC_NAME}.ACCESS_KEY_ID")
-              SECRETKEY_REF=$(railref "${STORAGE_SVC_NAME}.SECRET_ACCESS_KEY")
-              REGION_REF=$(railref "${STORAGE_SVC_NAME}.REGION")
-
-              gql_post "$(jq -n \
-                --arg pid "$PROJECT_ID" \
-                --arg eid "$ENV_ID" \
-                --arg sid "$APP_SERVICE_ID" \
-                --arg bucket "$BUCKET_REF" \
-                --arg endpoint "$ENDPOINT_REF" \
-                --arg accesskey "$ACCESSKEY_REF" \
-                --arg secretkey "$SECRETKEY_REF" \
-                --arg region "$REGION_REF" \
-                '{query: "mutation($input: VariableCollectionUpsertInput!) { variableCollectionUpsert(input: $input) }", variables: {input: {projectId: $pid, environmentId: $eid, serviceId: $sid, variables: {"AWS_S3_BUCKET_NAME": $bucket, "AWS_ENDPOINT_URL": $endpoint, "AWS_ACCESS_KEY_ID": $accesskey, "AWS_SECRET_ACCESS_KEY": $secretkey, "AWS_DEFAULT_REGION": $region}}}}')" > /dev/null
-              echo "Set bucket credentials on app service for feature environment"
-            fi
 
             # 3b-ii. Give this feature environment its own auth secret.
             # environmentCreate copies preprod's variables as literals, so a fresh
@@ -443,9 +428,10 @@ jobs:
         # the running deployment matches the connected branch. Idempotent:
         # no-op when all triggers already point at the feature branch.
         if: steps.feature.outputs.preview == 'yes' && env.RAILWAY_ACCOUNT_TOKEN != '' && env.RAILWAY_PROJECT_ID != ''
+        env:
+          FEATURE_NAME: ${{ steps.feature.outputs.name }}
+          FEATURE_BRANCH: ${{ steps.feature.outputs.branch }}
         run: |
-          FEATURE_NAME="${{ steps.feature.outputs.name }}"
-          FEATURE_BRANCH="${{ steps.feature.outputs.branch }}"
           PROJECT_ID="$RAILWAY_PROJECT_ID"
           API_URL="https://backboard.railway.com/graphql/v2"
 
@@ -522,8 +508,9 @@ jobs:
         # ship no untested storage-region mutation here. See
         # claude/HARNESS.md "Region default".
         if: steps.feature.outputs.preview == 'yes' && env.RAILWAY_ACCOUNT_TOKEN != '' && env.RAILWAY_PROJECT_ID != ''
+        env:
+          FEATURE_NAME: ${{ steps.feature.outputs.name }}
         run: |
-          FEATURE_NAME="${{ steps.feature.outputs.name }}"
           PROJECT_ID="$RAILWAY_PROJECT_ID"
           API_URL="https://backboard.railway.com/graphql/v2"
 
@@ -608,6 +595,44 @@ jobs:
             echo "Redeployed app service so the new region takes effect."
           fi
 
+      - name: Wire this feature environment's storage
+        id: storage
+        # The app's five AWS_* variables are references to a bucket by name, and
+        # a reference to a bucket this environment does not have is an empty
+        # variable, not an error. The name used to be made up from the
+        # project's and success logged unseen. railway-storage.mjs takes it
+        # from the app on preprod, writes only what differs, checks that all
+        # five have a value here, and never lets this environment hold preprod's
+        # own keys. Always runs when secrets are present, so an environment
+        # that already exists is repaired too. An environment without storage
+        # is allowed; one that says nothing about it is not: the answer goes
+        # to the log as a warning and, on line 2 of .railway-url, to the
+        # session.
+        if: steps.feature.outputs.preview == 'yes' && env.RAILWAY_ACCOUNT_TOKEN != '' && env.RAILWAY_PROJECT_ID != ''
+        env:
+          FEATURE_NAME: ${{ steps.feature.outputs.name }}
+        run: |
+          NOTE=""
+          if [ ! -f .claude/scripts/railway-storage.mjs ]; then
+            # Not on line 2 as well: such a branch's own scripts read the whole
+            # file as the URL.
+            echo "::warning::This branch predates railway-storage.mjs, so its storage was not checked. Merge preprod into it."
+          else
+            CODE=0
+            OUT=$(node .claude/scripts/railway-storage.mjs wire --environment="$FEATURE_NAME" --source=preprod) || CODE=$?
+            [ -z "$OUT" ] || printf '%s\n' "$OUT"
+            # No line 2 means that storage works, so anything but a clean
+            # answer has to leave one, a script that crashed included.
+            if [ "$CODE" -ne 0 ]; then
+              NOTE=$(printf '%s\n' "$OUT" | grep '^storage: ' | tail -n1 || true)
+              if [ -z "$NOTE" ]; then
+                NOTE="storage: not checked"
+                echo "::warning::The storage of '$FEATURE_NAME' was not checked (exit $CODE), so it is not known to work."
+              fi
+            fi
+          fi
+          echo "note=$NOTE" >> "$GITHUB_OUTPUT"
+
       - name: Put this branch's deploy settings on the service
         # Railway stops reading railway.json on 2027-01-01, so its values have
         # to be on the service: the start command that runs the migrations,
@@ -621,6 +646,8 @@ jobs:
         # follows turns the commit status red when the command is missing.
         if: steps.feature.outputs.preview == 'yes' && env.RAILWAY_ACCOUNT_TOKEN != '' && env.RAILWAY_PROJECT_ID != ''
         continue-on-error: true
+        env:
+          FEATURE_NAME: ${{ steps.feature.outputs.name }}
         run: |
           if [ ! -f .claude/scripts/railway-settings.mjs ]; then
             echo "::warning::This branch predates railway-settings.mjs, so its deploy settings were not put on the service. Merge preprod into it."
@@ -631,7 +658,7 @@ jobs:
           # would keep it from ever going live.
           # What only preprod's own service has, set there by hand, stays.
           git fetch -q origin +refs/heads/preprod:refs/remotes/origin/preprod || true
-          node .claude/scripts/railway-settings.mjs apply --environment="${{ steps.feature.outputs.name }}" \
+          node .claude/scripts/railway-settings.mjs apply --environment="$FEATURE_NAME" \
             --commit="$(git rev-parse HEAD)" --history=origin/preprod
 
       - name: Apply this feature's own variables
@@ -655,9 +682,10 @@ jobs:
         # path, and feature-merge-cleanup.yml removes one that reached preprod
         # anyway. Forge decision record 0043.
         if: steps.feature.outputs.preview == 'yes' && env.RAILWAY_ACCOUNT_TOKEN != '' && env.RAILWAY_PROJECT_ID != ''
+        env:
+          FEATURE_NAME: ${{ steps.feature.outputs.name }}
+          FEATURE_BRANCH: ${{ steps.feature.outputs.branch }}
         run: |
-          FEATURE_NAME="${{ steps.feature.outputs.name }}"
-          FEATURE_BRANCH="${{ steps.feature.outputs.branch }}"
           PROJECT_ID="$RAILWAY_PROJECT_ID"
           API_URL="https://backboard.railway.com/graphql/v2"
           FILE=".harness/env/$FEATURE_NAME.env"
@@ -803,14 +831,19 @@ jobs:
         #
         # Forge decision record 0016.
         if: steps.feature.outputs.preview == 'yes' && env.RAILWAY_ACCOUNT_TOKEN != '' && env.RAILWAY_PROJECT_ID != ''
+        env:
+          FEATURE_NAME: ${{ steps.feature.outputs.name }}
+          FEATURE_BRANCH: ${{ steps.feature.outputs.branch }}
+          NOTE: ${{ steps.storage.outputs.note }}
         run: |
-          FEATURE_NAME="${{ steps.feature.outputs.name }}"
-          FEATURE_BRANCH="${{ steps.feature.outputs.branch }}"
           PROJECT_ID="$RAILWAY_PROJECT_ID"
           API_URL="https://backboard.railway.com/graphql/v2"
 
-          # What the branch currently claims, for the comparisons below.
+          # What the branch currently claims, for the comparisons below. Line 1
+          # is the URL; a second line is there only when the environment's
+          # storage does not work, so whoever reads the URL reads that too.
           CURRENT_URL=$(head -n1 .railway-url 2>/dev/null | tr -d '[:space:]' || true)
+          CURRENT_NOTE=$(sed -n 2p .railway-url 2>/dev/null || true)
 
           # Same retry-hardened helper as the create step: never trust a
           # single malformed response from a slow Railway mutation.
@@ -872,11 +905,11 @@ jobs:
           # be asked properly. Equal means nothing to do; different or absent
           # means this branch is carrying an inherited or stale URL and must
           # be corrected.
-          if [ "$CURRENT_URL" = "$DEPLOY_URL" ]; then
+          if [ "$CURRENT_URL" = "$DEPLOY_URL" ] && [ "$CURRENT_NOTE" = "$NOTE" ]; then
             echo "Already published: $DEPLOY_URL"
             exit 0
           fi
-          if [ -n "$CURRENT_URL" ]; then
+          if [ -n "$CURRENT_URL" ] && [ "$CURRENT_URL" != "$DEPLOY_URL" ]; then
             echo "::warning::.railway-url named $CURRENT_URL, which is not this environment's domain. Republishing as $DEPLOY_URL."
           fi
 
@@ -885,17 +918,17 @@ jobs:
           # environmentCreate forks the whole preprod environment, and the
           # heal steps between it and this one each round-trip Railway.
           #
-          # On the merge path claude-to-preprod.yml deletes the environment
-          # BEFORE it strips the signal files and opens the merge, so an
-          # environment that resolved a moment ago and is gone now means a
-          # to-preprod merge is in flight. Publishing into that is how
+          # Gone means the feature was merged or its branch deleted. A merge
+          # that is still under way leaves the environment alone, because the
+          # gate may refuse it; that one is recognised by the strip on the tip
+          # of the branch (merge_in_flight, below). Publishing into either is how
           # .railway-url landed on the PR head as a github-actions[bot] commit:
           # GitHub does not run a pull_request workflow for a bot-token push,
           # so the merge gate polled a head that could never go green and timed
           # out reporting a CI failure that had not happened.
           #
-          # /review keeps its environment (the teardown is gated on the review
-          # flag), so this never refuses an environment under review its URL.
+          # /review strips without that line, so neither refuses an environment
+          # under review its URL.
           # The workflow-level skip on 'chore: trigger auto-merge to preprod'
           # covers the push that ASKS for the merge; this covers a provisioning
           # run that was already in flight when the merge started, which the
@@ -911,6 +944,14 @@ jobs:
               '[.data.environments.edges[].node | select(.name == $n)] | length > 0' > /dev/null 2>&1
           }
 
+          # Is the newest commit of the branch the strip of a merge to preprod
+          # (claude-to-preprod.yml writes the line)? Only the newest counts: a
+          # gate that refused leaves the strip behind, and the next ordinary
+          # push puts a commit on top and wants its URL back.
+          merge_in_flight() {
+            git log -1 --format=%B "origin/$FEATURE_BRANCH" 2>/dev/null | grep -qx 'Merge-in-flight: preprod'
+          }
+
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
@@ -924,11 +965,15 @@ jobs:
           # live API moments ago.
           for attempt in 1 2 3 4 5; do
             if env_gone; then
-              echo "::warning::Railway environment '$FEATURE_NAME' was deleted while this run was provisioning; a merge to preprod is tearing it down. Not publishing $DEPLOY_URL."
+              echo "::warning::Railway environment '$FEATURE_NAME' was deleted while this run was provisioning; the feature was merged. Not publishing $DEPLOY_URL."
               exit 0
             fi
 
             git fetch origin "$FEATURE_BRANCH" || true
+            if merge_in_flight; then
+              echo "A merge of $FEATURE_BRANCH to preprod is under way. Not publishing $DEPLOY_URL onto its head."
+              exit 0
+            fi
 
             # Concede only to a run that published THIS url. Conceding to any
             # file at all is how a stale value survived: a queued earlier run
@@ -936,7 +981,8 @@ jobs:
             # run would walk away leaving the lie in place.
             REMOTE_URL=$(git show "origin/$FEATURE_BRANCH:.railway-url" 2>/dev/null \
               | head -n1 | tr -d '[:space:]' || true)
-            if [ "$REMOTE_URL" = "$DEPLOY_URL" ]; then
+            REMOTE_NOTE=$(git show "origin/$FEATURE_BRANCH:.railway-url" 2>/dev/null | sed -n 2p || true)
+            if [ "$REMOTE_URL" = "$DEPLOY_URL" ] && [ "$REMOTE_NOTE" = "$NOTE" ]; then
               echo "Branch already has $DEPLOY_URL (queued earlier run won the race)."
               exit 0
             fi
@@ -946,7 +992,7 @@ jobs:
             # branch. The replaced rebase failed safe via --abort; this must
             # too, by retrying rather than pushing.
             git reset --hard "origin/$FEATURE_BRANCH" > /dev/null 2>&1 || { sleep "$attempt"; continue; }
-            echo "$DEPLOY_URL" > .railway-url
+            printf '%s\n' "$DEPLOY_URL" ${NOTE:+"$NOTE"} > .railway-url
             git add -f .railway-url
             git commit -m "chore: add feature environment URL" > /dev/null 2>&1 || true
             if git push origin "HEAD:$FEATURE_BRANCH"; then

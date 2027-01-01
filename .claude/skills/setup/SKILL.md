@@ -1,7 +1,7 @@
 ---
 name: setup
 description: "Configure this fresh template: choose Railway or code-only, optionally materialize the pre-built technical foundation, and optionally let agents work inside it over MCP. Runs once and deletes itself."
-argument-hint: "[railway=yes|no] [foundation=yes|no] [mcp=yes|no] [prefix=<PREFIX>]"
+argument-hint: "[railway=yes|no] [foundation=yes|no] [mcp=yes|no] [prefix=<PREFIX>] [registry=off]"
 allowed-tools: Bash(bash .claude/scripts/setup.sh *), Bash(bash .claude/scripts/registry.sh *), Bash(git *), Bash(ls *), Bash(pnpm *), Bash(curl *), Bash(date *), Read, Write, Glob, Grep, mcp__github__actions_run_trigger
 ---
 
@@ -64,9 +64,9 @@ Run `bash .claude/scripts/setup.sh guard` and branch on `outcome:`:
   `inferred-mcp:` lines are the answers, and `inferred-change-prefix:`
   with `inferred-system-key:` say whether the identity lines already
   landed. `none` on the prefix line means Q2c is still owed, so ask it
-  (and verify it, step 5b) before rerunning apply; `none` beside a
-  `registry: off` line already in `.harness-version` means Q2c was
-  answered "no registry", so pass `--registry off` again instead. Rerun
+  (and verify it, step 5b) before rerunning apply. Beside a
+  `registry: off` line already in `.harness-version` only their own
+  prefix is left to ask, and `--registry off` goes along again. Rerun
   `setup.sh apply` with exactly those answers (apply is idempotent), or
   follow the block's `detail:` line when it names a different finish
   (an unpushed configuration commit only needs its push).
@@ -83,14 +83,15 @@ Run `bash .claude/scripts/setup.sh guard` and branch on `outcome:`:
 ### 2. Arguments
 
 Parse `$ARGUMENTS` for `railway=yes|no`, `foundation=yes|no`,
-`mcp=yes|no` and `prefix=<PREFIX>`. The harnesscompanion.com wizard
+`mcp=yes|no`, `prefix=<PREFIX>` and `registry=off`. The harnesscompanion.com wizard
 passes them so its users answer nothing twice. Whatever is missing gets
 asked in step 4.
 
-`prefix=` is the change-key prefix the System Registry issued for this
-system, and the wizard usually cannot pass it: most repositories are
-scaffolded before their registry entry exists. Treat its absence as
-normal and ask Q2c.
+`prefix=` is the prefix of this repository's change keys: the one the
+System Registry issued, or with `registry=off` beside it one of its own,
+which nobody looks up. The wizard usually cannot pass either. Treat their
+absence as normal and ask Q2c; `registry=off` alone leaves only the own
+prefix to ask.
 
 Accept `secrets=confirmed` silently if present (older wizard hand-offs
 still pass it) but never act on it: the secrets preflight runs
@@ -216,43 +217,32 @@ question is asked here rather than left for later.
 
 **Q2c: the change prefix.** If `prefix=` was not passed:
 
-> What change-key prefix did the System Registry issue for this system?
+> Which prefix do this repository's change keys get?
 
-The question underneath is whether this system is registered, and it has
-three answers, nothing pre-selected:
+A change key names one change for good: `MYPR` gives `MYPR-1`, `MYPR-2`.
+Every feature this repository ever builds gets one, and every branch and
+environment starts with it. Say that in the question. Three answers,
+nothing pre-selected:
 
-- **I have one**: they type it into the free-text answer. It is a short
-  word, `MYPR`, and it gives change keys like `MYPR-7`. Say in the option
-  text that the answer goes in the free-text field.
-- **Not yet, there is no registry entry for this system**: a first-class
-  answer, not a failure. Most repositories are scaffolded before their
-  registry entry exists, and the line is added by hand once it does.
-- **No, this repository stays off the registry**: a deliberate answer for
-  a system nobody will register (an experiment, a throwaway, a private
-  tool). It writes `registry: off` into `.harness-version`, and `/feature`
-  then skips the registry lookup at Capture instead of stopping. Say in
-  the option text that it is reversible: registering later is replacing
-  that line with `change-prefix:`.
+- **One from the System Registry**: the registry issued a prefix for this
+  system. They type it into the free-text field; say so in the option text.
+- **One of our own, without the registry**: a normal answer for a repository
+  nobody will register (an experiment, a private tool, any project outside
+  the registry). They type the prefix they choose: capitals and digits,
+  starting with a letter, and one no other repository of theirs uses. It is
+  recorded with `registry: off` beside it, so nobody looks it up.
+- **Not decided yet**: a first-class answer, not a failure. Nothing is
+  recorded, and the first `/feature` asks this same question, once. Nothing
+  else waits for it: the branches, the checks, the release and (on the
+  railway path) provisioning all work without it.
 
-Frame it as the repository's permanent name for its own changes, not as
-a configuration value. Every feature this repository ever builds gets a
-key under it, every branch and every environment starts with that key,
-and the prefix is issued once and never released.
+**An answer without a prefix in it is not finished.** When the first or the
+second option comes back without one, ask for the prefix in one short
+follow-up. When they have none after all, that is "not decided yet".
 
-**Answering "not yet" costs exactly one thing, and the user is told it
-here and again at the hand-off**: `/feature` cannot start without the
-line, so the first feature waits until the prefix exists and the line is
-added by hand. Nothing else in the repository is affected: the branch
-flow, the checks, the release and (on the railway path) provisioning all
-work without it. **Answering "no registry" costs nothing now**: the first
-feature starts at once, and a system that is registered after all replaces
-`registry: off` with `change-prefix: <PREFIX>` by hand.
-
-**Never guess a prefix, and never derive one from the repository name.**
-A prefix the registry did not issue mints keys that collide with the real
-ones forever, and there is no way back: the keys minted under a prefix
-outlive the mistake. No line at all is a session's inconvenience; a wrong
-line is permanent.
+**Never guess a prefix, and never derive one from the repository name.** The
+keys minted under a prefix outlive the mistake, and in the registry's case
+they collide with somebody else's.
 
 **Batching over branching, handled after the fact.** Asking the three
 together means Q2 and Q2b can be asked in a combination where they turn
@@ -278,9 +268,9 @@ It is idempotent: the branch wait short-circuits and only the preflight
 runs. Then branch on the final status:
 
 - **`outcome: ok`**: continue. Relay `branches: timeout` in one line if
-  present (setup does not depend on the branches; the first ADR and the
-  first release do). On the railway path the block carries
-  `preflight: pass` and the workspace list.
+  present (setup does not depend on the branches: the first release needs
+  `main`, and a missing `coordination` is made at the first claim). On the
+  railway path the block carries `preflight: pass` and the workspace list.
 - **`outcome: sync-missing`**: report the `missing:` files as an
   upstream sync bug and stop. Never recreate missing files by hand;
   they come from the template sync or not at all.
@@ -305,8 +295,8 @@ runs. Then branch on the final status:
 
 ### 5b. Verify the change prefix
 
-Skip this entirely when Q2c answered "not yet" or "no registry": there is
-nothing to verify, and the hand-off says what happens next.
+Only for a prefix **from the registry**. Skip it when Q2c answered "one of our
+own" or "not decided yet": there is nothing to look up.
 
 The registry client is `.claude/scripts/registry.sh`, and it reads
 `REGISTRY_URL` and `REGISTRY_TOKEN` from the environment. **Where either
@@ -323,7 +313,7 @@ The exits, and what each one means for this session:
 | Exit | Meaning | Do |
 |---|---|---|
 | 0 | The prefix resolves to a system | Read the system out of the JSON on stdout and confirm it with the user, below |
-| 1 | The registry has no system with this prefix | **Stop.** Show the prefix back and ask for the right one, or for "not yet" |
+| 1 | The registry has no system with this prefix | **Stop.** Show the prefix back and ask for the right one. Two other ways out: it is a prefix of their own (record it with `--registry off`), or "not decided yet" |
 | 2 | The prefix is a shape no change key could be built from | **Stop.** The message says why; ask again |
 | 3 | A variable is unset or blank | A half-configured registry. Say so in one line, record the prefix unverified, continue |
 | 4 | `REGISTRY_TOKEN` was refused | Say so in one line, record the prefix unverified, continue |
@@ -346,7 +336,7 @@ belongs to.
   may differ in case, and the registry's spelling is the one to keep),
   and record the permanent key too.
 - **No**: the prefix belongs to someone else's system. **Stop and say
-  so.** Ask for the right prefix, or for "not yet". This is the whole
+  so.** Ask for the right prefix, or for "not decided yet". This is the whole
   reason the lookup happens before anything is written.
 
 A system the registry reports as **retired** is still a match, not a free
@@ -412,13 +402,15 @@ Pass `--workspace` only when Q3 was asked. Pass `--first-time` from the
 Q0 answer; the script echoes it back so step 9 can branch without
 remembering.
 
-Pass `--change-prefix` with the prefix Q2c produced, and `--system-key`
-with the permanent key **only when step 5b verified it and the user
-confirmed the system**. Pass neither when Q2c answered "not yet". Pass
-`--registry off`, and neither prefix flag, when it answered "no registry".
-Pass the prefix alone when step 5b could not check it (exits 3, 4 and 5):
-the key records which system the prefix resolved to, so recording one this
-session never saw would be inventing the answer the check exists to make.
+What Q2c answered decides the last three flags:
+
+| Q2c | Pass |
+|---|---|
+| From the registry, verified in 5b and confirmed | `--change-prefix <PREFIX> --system-key <KEY>` |
+| From the registry, not checked (exits 3, 4 and 5) | `--change-prefix <PREFIX>` alone. The key records which system the prefix resolved to, so one this session never saw would be an invented answer |
+| One of our own | `--change-prefix <PREFIX> --registry off` |
+| Not decided yet | none of the three |
+
 The script writes the lines into `.harness-version` and echoes them back
 as `change-prefix:`, `system-key:` and `registry:` in the apply status.
 
@@ -492,26 +484,17 @@ Shared core, for everyone:
 - A one-line configuration summary (variant, foundation materialized or
   not, and whether the verify chain ran; `verify:` in the status says
   which, honestly).
-- **The change prefix, in one of four shapes.** This is the line that
-  decides whether the user's next session works, so it is never left out:
-  - **Recorded and verified**: name the prefix and the system it resolved
-    to, and say the first feature will be `<PREFIX>-1`.
-  - **Recorded, not verified** (the registry was unset, refused or
-    unreachable, per step 5b): name the prefix, say plainly that it was
-    taken as given and not checked, and say which of the three it was.
-  - **Not recorded** (Q2c answered "not yet"): say that `/feature` will
-    stop at its first step until the line exists, and give the exact
-    remedy, on its own, as the two things it is: get the prefix from the
-    System Registry, then add one line to `.harness-version`:
-
-        change-prefix: MYPR
-
-    Say that nothing else is blocked, and that the line can be added at
-    any time, by anyone, in any session.
-  - **Registry off** (Q2c answered "no registry"): say that
-    `.harness-version` carries `registry: off`, that `/feature` starts at
-    once and skips the registry at Capture, and that registering later is
-    replacing that line with `change-prefix: <PREFIX>`.
+- **The change prefix, in one of four shapes.** Never leave it out:
+  - **From the registry, verified**: name the prefix and the system it
+    resolved to, and say the first feature will be `<PREFIX>-1`.
+  - **From the registry, not verified** (unset, refused or unreachable, per
+    step 5b): name the prefix, say plainly that it was taken as given and not
+    checked, and say which of the three it was.
+  - **Their own**: name the prefix, say the first feature will be
+    `<PREFIX>-1`, and that `registry: off` in `.harness-version` means
+    nobody looks it up.
+  - **Not decided yet**: say that the first `/feature` asks for it, once,
+    before it starts, and that nothing else waits for it.
 - The production and preprod URLs, when railway = yes, and whether the
   liveness check confirmed production serving (`liveness: live`). Say in
   one line that feature environments are opt-in per feature: `/feature`
@@ -556,11 +539,9 @@ path, in the same warm register the welcome opened with:
    (workflows, skills, the docs skeleton).
 2. The first feature: start a fresh chat, type `/feature`, and describe
    one small idea in a sentence; the harness drives it from there,
-   including the questions. Nothing else to install or configure, **when
-   the prefix was recorded or the registry was switched off**. When
-   neither holds, this is the one thing that is: say so here too, in
-   their words, so the send-off is not the last place a blocker could
-   have been mentioned.
+   including the questions. Nothing else to install or configure. When
+   no prefix was recorded, say here that its first question will be
+   which one to use.
 3. The send-off, and it is the last thing on the screen. They have
    just watched a project go from nothing to live; close on that, not
    on another instruction. Set it off from the paragraph above with a
@@ -578,7 +559,6 @@ parentheses do the same work.
 
 **Returning-user ending (first-time: no, or a retry)**: one line: fresh
 chat, `/feature`, done. They know the drill; do not tour them. The one
-exception is a missing prefix (recorded neither as `change-prefix:` nor
-as `registry: off`): that is a second line, because `/feature` will not
-start without one of them and a returning user has no reason to expect
-that.
+exception is a missing `change-prefix:`: that is a second line, because
+`/feature` will ask for it first and a returning user has no reason to
+expect that.

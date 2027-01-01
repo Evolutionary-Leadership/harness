@@ -25,10 +25,10 @@ name: "0. Harness bootstrap (guarantees the three branches)"
 # repository that already has all three branches passes through untouched.
 # /setup dispatches it before its own configuration commit.
 #
-# The steps run in a deliberate order. The sentinel is handled FIRST, while
-# the working tree still holds it: the orphan checkout further down empties
-# the tree, so anything that tested for the file afterwards would always
-# come back false and the sentinel would linger and re-fire this workflow.
+# The steps run in a deliberate order. The sentinel is handled FIRST: main and
+# preprod are made after it, and coordination by a script that works in a tree
+# of its own, so nothing further down can touch the checkout the test for the
+# file reads.
 #
 # The sentinel has one owner per trigger path. This workflow clears it ONLY
 # when .github/workflows/harness-railway.yml is absent from the tree. When
@@ -57,15 +57,18 @@ concurrency:
 jobs:
   branches:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v7
+        timeout-minutes: 5
         with:
           fetch-depth: 0
 
       - name: Guarantee main, preprod and coordination
         env:
+          DEFAULT: ${{ github.event.repository.default_branch }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
@@ -73,7 +76,6 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
-          DEFAULT="${{ github.event.repository.default_branch }}"
           echo "Default branch: $DEFAULT"
 
           exists() { git ls-remote --exit-code --heads origin "$1" >/dev/null 2>&1; }
@@ -128,149 +130,8 @@ jobs:
             git push origin "origin/main:refs/heads/preprod"
           fi
 
-          # 3. coordination. Everything below runs only when it is absent,
-          #    so the heredocs sit at one indentation level and their
-          #    terminators stay where the shell expects them.
-          if exists coordination; then
-            echo "coordination: already exists"
-            exit 0
-          fi
-
-          echo "coordination: creating as an orphan branch"
-          git checkout --orphan coordination
-          git rm -rf . >/dev/null 2>&1 || true
-          git clean -fdx >/dev/null 2>&1 || true
-          mkdir -p claims/adr features
-
-          cat > README.md <<'EOF'
-          # coordination
-
-          This branch carries no code. It is never merged into `main` or `preprod`,
-          and it shares no history with them.
-
-          ## The one rule
-
-          **This branch carries only what exists nowhere else.**
-
-          A claimed but unwritten ADR number exists nowhere else. The touched-set
-          of a branch that has not merged exists nowhere else. The moment
-          something lands there is a pull request, a commit and a tag, and GitHub
-          owns it from then on: this branch must not keep a second copy.
-
-          That rule answers every "could this live here too" question. If the
-          fact is derivable from GitHub, it does not belong here.
-
-          ## Layout
-
-          | Directory | Holds |
-          |---|---|
-          | `claims/adr/` | One file per reserved ADR number |
-          | `claims/key/` | One file per change key, naming who asked for it |
-          | `counters/change-key` | The last change key issued, one bare integer |
-          | `features/` | One file per in-flight feature (not yet populated) |
-
-          ## Reading and writing it
-
-          Everything here is advisory. No workflow reads this branch to block
-          anything, and no session should ever stall because it is missing or
-          unreachable.
-
-          Read it without checking it out:
-
-              git fetch origin coordination
-              git show origin/coordination:claims/adr/0023.md
-
-          A session never writes it. It asks with a commit on its own branch
-          (`.claude/scripts/claim.sh`, `journey.sh`), and a workflow writes the
-          answer here. The workflow's push is the compare-and-swap that makes a
-          reservation safe: refused when another writer was first, then worked
-          out again from the new tip.
-          EOF
-
-          cat > claims/adr/README.md <<'EOF'
-          # ADR number claims
-
-          One file per reserved ADR number, named for the number itself, because
-          two reservations of one number can then never both land. A push that
-          lost the race is worked out again and takes the next number.
-
-          The candidate number is always:
-
-              max(numbers already on preprod, numbers claimed here) + 1
-
-          That keeps `preprod` the source of truth and this branch a cache over it.
-          Losing this branch can therefore never re-issue a number that already
-          landed.
-
-          ## States
-
-          | State | Means |
-          |---|---|
-          | `claimed` | Reserved, written nowhere yet |
-          | `landed` | The ADR is on `preprod`. Never modified again |
-          | `released` | Returned to the pool, only when provably never used |
-
-          A number is released only when its feature branch is gone from the
-          remote AND no ADR carrying that number exists on `preprod`. Both true means
-          nothing ever referenced it.
-
-          This branch prevents collisions. It does not guarantee their absence:
-          the docs checker in CI refuses a duplicate that got here another way.
-          EOF
-
-          cat > features/README.md <<'EOF'
-          # In-flight features
-
-          One file per in-flight feature, named by its feature slug, holding what that
-          branch declares it is going to touch: paths always, and specification node
-          slugs where the project has connected a specification. So a parallel feature
-          sees a collision before the merge rather than at it.
-
-          **A declaration, not a mirror of the diff.** What a branch has already
-          changed is derivable from GitHub, and this branch never keeps a second copy
-          of something GitHub owns. What a branch is *about to* touch exists nowhere
-          else, and it is the only half a branch that has pushed nothing can offer.
-
-          ## The record
-
-              ---
-              slug: add-webhooks
-              branch: feature/add-webhooks
-              key: MYPR-7
-              author: someone@example.com
-              declared_at: 2026-01-01T09:00:00Z
-              updated_at: 2026-01-01T11:30:00Z
-              spec: my-product
-              paths:
-                - src/webhooks/**
-              nodes:
-                - http-api
-              ---
-
-          `key` and `nodes` appear only where the project names a specification
-          product. `spec: none` says there is none, so a missing node list is always a
-          declaration and never an omission.
-
-          ## Who writes it, and when
-
-          `/feature` phase 0 declares it, every feature-context refresh refreshes it,
-          and `/to-preprod` deletes it when the branch merges: after that the code is
-          on `preprod` and GitHub owns it.
-
-          One file per slug means one writer per file, so no reservation and no
-          locking is needed here. Only `claims/` needs compare-and-swap.
-
-          A record whose `feature/<slug>` branch is gone from the remote has no writer
-          left, so the next reader sweeps it. That is the same test `claims/adr` uses
-          before it releases a number.
-
-          ## What a collision does
-
-          It is reported to whoever is running the session. It stops nothing:
-          everything on this branch is advisory.
-          EOF
-
-          git add -A
-          git commit -q -m "chore: initialise the coordination branch"
-          git push origin coordination
-          echo "coordination: created"
+          # 3. coordination: created when it is missing, its texts brought up to
+          #    date when it is not. The script that answers claims does both, so
+          #    a repository whose branch is lost gets it back at its next
+          #    /feature too, without anyone running this workflow.
+          bash .claude/scripts/claim-grant.sh --upkeep

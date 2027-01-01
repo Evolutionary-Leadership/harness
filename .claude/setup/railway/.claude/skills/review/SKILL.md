@@ -105,7 +105,7 @@ test (using `$FEATURE_BRANCH` resolved in step 1). It exists only once the
 feature environment has provisioned; on a branch that opts in at step 6, say in
 the body that the URL follows on the workflow run:
 
-    FEATURE_URL=$(git show "origin/$FEATURE_BRANCH:.railway-url" 2>/dev/null || echo "")
+    FEATURE_URL=$(git show "origin/$FEATURE_BRANCH:.railway-url" 2>/dev/null | head -n1)
 
 Optionally read the `reviewers:` field from `.harness-version` and include it.
 The `Why:` line and the key come from the work item the feature context names.

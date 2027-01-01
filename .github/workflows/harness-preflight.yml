@@ -50,10 +50,12 @@ concurrency:
 jobs:
   preflight:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v7
+        timeout-minutes: 5
         with:
           token: ${{ secrets.PAT_TOKEN }}
           ref: preprod

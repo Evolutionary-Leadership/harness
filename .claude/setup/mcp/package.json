@@ -29,7 +29,7 @@
     "db:studio": "drizzle-kit studio",
     "seed": "tsx scripts/seed.ts",
     "check:docs": "node scripts/check-docs.mjs && tsx scripts/check-stack.ts",
-    "check:audit": "pnpm audit --audit-level=high",
+    "check:audit": "node .claude/scripts/advisories.mjs gate",
     "verify": "pnpm check:docs && pnpm typecheck && pnpm lint && pnpm test:unit && pnpm test:int"
   },
   "dependencies": {

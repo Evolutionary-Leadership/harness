@@ -6,31 +6,35 @@ tracker contract" means this file. To move the project to a different
 tracker (Linear, GitHub Projects, ...), rewrite this file; no skill
 changes needed.
 
-Use the `gh` CLI for all operations. In remote Claude Code sessions where
-`gh` is absent, use the equivalent GitHub MCP tools instead (issue and
-sub-issue read/write, search); the conventions below are tool-agnostic.
+Use `gh api`, which works on a machine and in a cloud session alike. The short
+commands (`gh` with `issue`, `pr` or `repo`) use GraphQL and a cloud session
+refuses them; where `gh api` is refused too, a GitHub MCP tool may do it.
+`.claude/GITHUB.md` has each act in every form. `O/R` below is what `bash
+.claude/scripts/github.sh repo` prints.
 
 ## Operations
 
-- **Create an issue**: `gh issue create --title "..." --body "..."`. Use a
-  heredoc for multi-line bodies.
-- **Read an issue**: `gh issue view <number> --comments`.
-- **List issues**: `gh issue list --state open --json
-  number,title,body,labels` with `--label` and `--state` filters as
-  needed.
-- **Search issues**: `gh issue list --search "<terms>" --state all`.
-- **Comment on an issue**: `gh issue comment <number> --body "..."`
-- **Update an issue body**: `gh issue edit <number> --body "..."`
-  (`issue_write` update where `gh` is absent). Read the body first,
+- **Create an issue**: `gh api -X POST repos/O/R/issues -f title="..." -F
+  body=@<file>`. Write a multi-line body to a file first.
+- **Read an issue**: `gh api repos/O/R/issues/<number>`, and its comments at
+  `.../issues/<number>/comments`.
+- **List issues**: `gh api 'repos/O/R/issues?state=open&labels=<label>&per_page=100'`.
+  Pull requests are in that list too: they carry a `pull_request` field.
+- **Search issues**: `gh api -X GET search/issues -f q='repo:O/R is:issue <terms>'`.
+- **Comment on an issue**: `gh api -X POST repos/O/R/issues/<number>/comments -F
+  body=@<file>`
+- **Update an issue body**: `gh api -X PATCH repos/O/R/issues/<number> -F
+  body=@<file>`. Read the body first,
   rewrite one section, and leave every other line byte-for-byte: this is
   how `/to-spec`, `/to-tickets` and `/implement` write the work item's
   sections.
-- **Apply / remove labels**: `gh issue edit <number> --add-label "..."` /
-  `--remove-label "..."`
-- **Close**: `gh issue close <number> --comment "..."`
+- **Apply / remove labels**: `gh api -X POST repos/O/R/issues/<number>/labels -f
+  'labels[]=<label>'` / `gh api -X DELETE repos/O/R/issues/<number>/labels/<label>`
+- **Close**: a comment, then `gh api -X PATCH repos/O/R/issues/<number> -f
+  state=closed -f state_reason=completed`
 
-Infer the repo from `git remote -v`; `gh` does this automatically when run
-inside a clone.
+**An empty list and a refused question are two answers.** Say "none" only when
+the question was answered.
 
 ## The four issue kinds the flow uses
 
@@ -94,7 +98,7 @@ One issue holding an L change's spec, linked from the work item's
 `## Specification`. For S and M there is no spec issue: `/to-spec` writes
 the spec text into that section instead, and the work item is the spec.
 Put the feature slug from `.harness-feature` in the title, so a later
-session can find it with `gh issue list --search "<slug>" --state all`.
+session can find it with a search on the slug (above).
 Its `## Why` is the single line `Why: <work item URL>` (below). The spec
 issue is never closed or modified by ticket work; it is the reference the
 tickets and `/code-review`'s Spec axis read.
@@ -205,9 +209,9 @@ all ticked (`none` counts as all); nothing below applies. For L:
 - **A ticket is unblocked** when every blocker is closed. GitHub reports
   `issue_dependencies_summary.blocked_by` (open blockers only; the live
   gate).
-- **Frontier query**: list the spec's open tickets (`gh issue list
-  --state open`, scoped to the spec's sub-issues or `Part of #<spec>`
-  markers), drop any with an open blocker
+- **Frontier query**: list the spec's open tickets (`gh api
+  repos/O/R/issues/<spec>/sub_issues`, or the open issues with a `Part of
+  #<spec>` marker), drop any with an open blocker
   (`issue_dependencies_summary.blocked_by > 0`, or an open issue in the
   `Blocked by` line). What remains is the frontier: the tickets
   `/implement` may start now.
@@ -233,4 +237,4 @@ Create a GitHub issue per the conventions above.
 
 ## When a skill says "fetch the ticket / spec / idea issue"
 
-Run `gh issue view <number> --comments` (or the MCP equivalent).
+Read the issue and its comments ("Operations", above).

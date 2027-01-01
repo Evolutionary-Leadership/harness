@@ -454,7 +454,7 @@ function hookHandlers(settings) {
 
 // What a hook command runs, with its spelling taken out: quotes, a leading
 // `bash`, CLAUDE_PROJECT_DIR and a leading `./`.
-function commandKey(command) {
+export function commandKey(command) {
   return command
     .replace(/["']/g, "")
     .replace(/^\s*bash\s+/, "")

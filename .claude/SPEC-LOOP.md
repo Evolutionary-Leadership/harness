@@ -23,7 +23,7 @@ Three keys in `.harness-version`, documented field by field in
 | Key | Holds |
 |---|---|
 | `spec_product` | The Spec Universe product slug. **The switch for everything below** |
-| `change-prefix` | The registry-issued prefix every change key carries (`MYPR-7`, unpadded) |
+| `change-prefix` | The prefix every change key carries (`MYPR-7`, unpadded): the registry's, or with `registry: off` the repository's own |
 | `gate-mode` | `evaluate` or `enforce`. An absent key reads `evaluate` |
 
 Two variables in the environment, and no fourth key: `SPEC_UNIVERSE_URL` and
@@ -356,12 +356,11 @@ key is one the Product Cockpit can see and never place. What the switch
 governs is where the specification goes: proposals under the key when
 connected, a spec issue otherwise.
 
-`<PREFIX>-<n>`. The prefix is `change-prefix:`, a cached copy of an immutable
-fact. The number comes from `counters/change-key` on the `coordination`
+`<PREFIX>-<n>`. The prefix is `change-prefix:`, chosen once and for good. The number comes from `counters/change-key` on the `coordination`
 branch, one bare integer. A session asks for the next one with
 `.claude/scripts/claim.sh key`, a commit on its own `claude/` branch, and
 `claim-grant.yml` advances the counter and records who got which key under
-`claims/key/`. It is **fail closed**: a key that cannot be minted stops
+`claims/key/`. A lost counter goes on after the highest key ever given out. It is **fail closed**: a key that cannot be minted stops
 Capture, because a guessed key welds two changes together.
 
 **Keys are unpadded, like the `fr-N` slugs they follow.** The feature name is

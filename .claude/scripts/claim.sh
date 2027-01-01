@@ -173,7 +173,7 @@ sweep() {
 
 case "${1-}" in
   key)
-    PREFIX=$(sed -n 's/^change-prefix: *//p' "$(git rev-parse --show-toplevel 2>/dev/null)/.harness-version" 2>/dev/null | tail -n 1 | tr -d '[:space:]')
+    PREFIX=$(bash "$(dirname "$0")/change-prefix.sh" prefix 2>/dev/null)
     [[ "$PREFIX" =~ ^[A-Z][A-Z0-9]*$ ]] || fail "no usable change-prefix: line in .harness-version (found '${PREFIX}'); no key was issued"
     request key "prefix: $PREFIX"
     ;;

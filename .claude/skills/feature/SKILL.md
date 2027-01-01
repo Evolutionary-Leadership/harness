@@ -103,8 +103,15 @@ skill contributes items.
 
 ## Phase 0: capture, size, name and resume
 
-`BRANCH=$(git branch --show-current)`. If it does not start with `claude/`, say this skill
-only works on `claude/` branches and stop.
+`BRANCH=$(git branch --show-current)`; if it does not start with `claude/`, say this skill only
+works there and stop. **With several repositories in the session** this file may be another's:
+when it was not loaded from `git rev-parse --show-toplevel`, read and follow that repository's
+own copy, and check by hand what its hooks would block, since they may not run.
+
+**Say once what is waiting here**: `bash .claude/scripts/notices.sh` prints at most one line
+each for a newer harness, hooks an upgrade left behind and an open issue about known
+vulnerabilities, or nothing. Put them in phase 0's `Good to know` as they are, and go on:
+they hold nothing up.
 
 ### Know which exit this session can reach, before it builds anything
 
@@ -125,30 +132,21 @@ carry its **Why** into the work item's `## Why`; **Decisions so far** are settle
 specified** is the grill's frontier, **Destination** and **Out of scope** are the
 description. Comment that a feature session picked it up; link it in the context.
 
-The precondition is a `change-prefix:` line in `.harness-version`. Without one, stop: "This
-repository has no `change-prefix:`; add the prefix the System Registry issued for it to
-`.harness-version` and run `/feature` again." A made-up prefix mints keys that collide
-later. Ask for three things, and wait: a **title** (one line), a **description** (one
-paragraph, what will be different afterwards), the **why** (what is wrong or missing today).
-An idea issue or an invocation carrying all three gets them restated in one line and
-confirmed. A resumed session (a work item exists) and a continuation after a merge skip
-Capture. **The key is `<PREFIX>-<n>`**, unpadded only (`MYPR-1`, never `MYPR-0001`; refuse a
-padded key wherever offered): the prefix from `change-prefix:`, `n` the next number from
-`counters/change-key` on `coordination`.
+Ask for three things, and wait: a **title** (one line), a **description** (what will be
+different afterwards), the **why** (what is wrong or missing today). An idea issue or an
+invocation carrying all three gets them restated in one line and confirmed. A resumed session
+(a work item exists) and a continuation after a merge skip Capture. **The key is
+`<PREFIX>-<n>`**, unpadded only (`MYPR-1`, never `MYPR-0001`; refuse a padded key wherever
+offered).
 
-**Verify the prefix against the registry, before the mint.**
+**The prefix first**: `bash .claude/scripts/change-prefix.sh check` knows every state of
+`.harness-version`, and asks the System Registry where this session has one.
 
-    PREFIX=$(sed -n 's/^change-prefix: *//p' .harness-version | tail -1)
-    SYSTEM_KEY=$(sed -n 's/^system-key: *//p' .harness-version | tail -1)
-
-With `registry: off` in `.harness-version`, or `REGISTRY_URL` or `REGISTRY_TOKEN` unset,
-check nothing and say nothing: trust the line and mint. Otherwise run `bash
-.claude/scripts/registry.sh prefix "$PREFIX"`: exit 0, the prefix resolves; 1 (no system has
-it) or 2 (a shape no key builds from), **stop, do not mint**; 3, 4 or 5 (unset variable,
-refused token, unreachable), one line naming which, then mint: an outage says nothing true
-about a cached immutable prefix. On 0 compare the JSON's system with `SYSTEM_KEY`: empty,
-mint and offer (never write) `system-key: <permanent key>`; matching, mint silently;
-different, **stop and do not mint**, naming both systems and that one of the lines is wrong.
+| Exit | Do |
+|---|---|
+| 0 | Go on. Say a `note:` line when it prints one |
+| 3 | Nobody chose a prefix yet. Put its `ask:` question to the user, once, with its options; record the answer with `change-prefix.sh set <PREFIX> [--no-registry]`, run `check` again and follow its row, and commit `.harness-version` with the context below. Nobody there: stand down. Never make one up, and never derive one from the repository's name |
+| 1 | **Stop, do not mint.** Say its lines as they are: they name every way out |
 
 **Mint**, in one call that needs no GitHub tool:
 

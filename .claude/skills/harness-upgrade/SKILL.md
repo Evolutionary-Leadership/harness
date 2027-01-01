@@ -565,6 +565,21 @@ Never replace the file wholesale. It carries fields this upgrade knows
 nothing about (the check command, reviewers, the `agent-authority` grant,
 anything the project added), and they must all survive.
 
+**On `harness-railway`, record the two addresses while you are in the file.**
+A project set up before they were kept there has them only in an old commit,
+which a shallow clone lacks. For `production` and `preprod`, when the
+`production-url:` or `preprod-url:` line is missing:
+
+```bash
+bash .claude/scripts/environment-url.sh production
+```
+
+It finds the address in the bootstrap commit, fetching history if it must.
+Add `production-url: <what it printed>` as its own line, and the same for
+`preprod`. On exit 1 ask the user for the URL (Railway shows it on the app
+service, under Settings, Networking); leave the line out rather than guess.
+Say which addresses you recorded.
+
 ### 9. Offer to route an oversized CLAUDE.md
 
 `CLAUDE.md` loads on every session, so a router that has grown into a

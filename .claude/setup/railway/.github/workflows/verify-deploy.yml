@@ -25,7 +25,7 @@ name: Verify Railway deploy
 # A feature that did not opt in to a feature environment (.harness-feature line
 # 2 is not `preview: yes`) has no .railway-url and gets no status. A repository
 # that has not finished its Railway bootstrap has no preprod-url or
-# production-url line in its history and gets no status either. Neither is a
+# production-url line in .harness-version and gets no status either. Neither is a
 # failure.
 #
 # The status is information, never a gate: the preprod merge gate waits for
@@ -67,6 +67,7 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v7
+        timeout-minutes: 5
         with:
           # The history of railway.json tells a value that came from the file
           # from one the project set on the service itself, which stays.
@@ -126,6 +127,7 @@ jobs:
       statuses: write
     steps:
       - uses: actions/checkout@v7
+        timeout-minutes: 5
         with:
           ref: ${{ inputs.head_sha || github.sha }}
           # verify-deploy.sh diffs the served commit against the expected
@@ -158,9 +160,9 @@ jobs:
               *) echo "::notice::$REF_NAME deploys to no environment; nothing to verify."; exit 0 ;;
             esac
             LABEL=$ENVIRONMENT; RAILWAY_NAME=$ENVIRONMENT
-            URL=$(git log --format=%B | sed -n "s/^$KEY: *//p" | head -n1 | tr -d '[:space:]')
+            URL=$(bash .claude/scripts/environment-url.sh "$ENVIRONMENT" || true)
             SHA="$PUSHED_SHA"
-            [ -n "$URL" ] || echo "::notice::No $KEY line in this repository's history (Railway bootstrap not finished); nothing to verify."
+            [ -n "$URL" ] || echo "::notice::No $KEY line in .harness-version or in this repository's history (Railway bootstrap not finished); nothing to verify."
           fi
           # Only a real URL: the bootstrap writes `(unknown)` when it could
           # not resolve a domain, and a status aimed at that helps nobody.
@@ -180,18 +182,20 @@ jobs:
       - name: Mark the check pending
         if: steps.target.outputs.url != ''
         env:
+          REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ steps.target.outputs.sha }}
           URL: ${{ steps.target.outputs.url }}
           ENVIRONMENT: ${{ steps.target.outputs.environment }}
         run: |
-          gh api -X POST "repos/${{ github.repository }}/statuses/$SHA" \
+          gh api -X POST "repos/$REPO/statuses/$SHA" \
             -f state=pending -f context="deploy/$ENVIRONMENT" \
             -f description="Waiting for $URL to serve ${SHA:0:7}" -f target_url="$URL" >/dev/null
 
       - name: Verify the deploy and report it
         if: steps.target.outputs.url != ''
         env:
+          REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ steps.target.outputs.sha }}
           URL: ${{ steps.target.outputs.url }}
@@ -235,7 +239,7 @@ jobs:
             *) STATE=failure ;;
           esac
           # A status description is capped at 140 characters.
-          gh api -X POST "repos/${{ github.repository }}/statuses/$SHA" \
+          gh api -X POST "repos/$REPO/statuses/$SHA" \
             -f state="$STATE" -f context="deploy/$ENVIRONMENT" \
             -f description="${RESULT:0:139}" -f target_url="$URL" >/dev/null
           [ "$STATE" = success ] || echo "::warning::$LABEL at $URL, expected ${SHA:0:7}: $RESULT"

@@ -9,6 +9,7 @@ jobs:
       github.event.ref_type == 'branch' &&
       startsWith(github.event.ref, 'feature/')
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Check Railway secrets are available
         id: check
@@ -30,8 +31,10 @@ jobs:
       - name: Extract feature name
         if: steps.check.outputs.skip != 'true'
         id: feature
+        # A branch name is chosen by whoever pushed it: data, never script text.
+        env:
+          BRANCH: ${{ github.event.ref }}
         run: |
-          BRANCH="${{ github.event.ref }}"
           FEATURE_NAME="${BRANCH#feature/}"
           echo "name=$FEATURE_NAME" >> "$GITHUB_OUTPUT"
 
@@ -40,33 +43,52 @@ jobs:
         env:
           RAILWAY_ACCOUNT_TOKEN: ${{ secrets.RAILWAY_ACCOUNT_TOKEN }}
           RAILWAY_PROJECT_ID: ${{ secrets.RAILWAY_PROJECT_ID }}
+          FEATURE_NAME: ${{ steps.feature.outputs.name }}
         run: |
-          FEATURE_NAME="${{ steps.feature.outputs.name }}"
           PROJECT_ID="$RAILWAY_PROJECT_ID"
           API_URL="https://backboard.railway.com/graphql/v2"
 
+          # Asked up to three times, and only believed with an answer in it.
+          # "It is gone" and "nobody answered" must not look the same: this is
+          # the one place that deletes the environment, and it costs money for
+          # as long as it runs.
           gql() {
-            local resp
-            resp=$(curl -s -X POST "$API_URL" \
-              -H "Authorization: Bearer $RAILWAY_ACCOUNT_TOKEN" \
-              -H "Content-Type: application/json" \
-              -d "{\"query\":\"$1\"}") || true
-            if echo "$resp" | jq . >/dev/null 2>&1; then
-              echo "$resp"
-            else
-              echo '{"data":null}'
-            fi
+            local resp attempt
+            for attempt in 1 2 3; do
+              [ "$attempt" = 1 ] || sleep 10
+              resp=$(curl -s --max-time 30 -X POST "$API_URL" \
+                -H "Authorization: Bearer $RAILWAY_ACCOUNT_TOKEN" \
+                -H "Content-Type: application/json" \
+                -d "{\"query\":\"$1\"}") || true
+              if printf '%s' "$resp" | jq -e '.data != null and ((.errors // []) | length) == 0' >/dev/null 2>&1; then
+                printf '%s' "$resp"
+                return 0
+              fi
+            done
+            return 1
+          }
+          still_there() {
+            echo "::error::The feature environment '$FEATURE_NAME' may still be running: $1. Look in the Railway dashboard, and delete it there if it is still there."
+            exit 1
+          }
+          # The environment's id, empty when there is none by that name.
+          environment() {
+            local envs
+            envs=$(gql "query { environments(projectId: \\\"$PROJECT_ID\\\") { edges { node { id name } } } }") || return 1
+            printf '%s' "$envs" | jq -er '.data.environments.edges | type' >/dev/null 2>&1 || return 1
+            printf '%s' "$envs" | jq -r --arg name "$FEATURE_NAME" '[.data.environments.edges[].node | select(.name == $name)][0].id // empty'
           }
 
-          # Find the environment ID by name
-          ENVS=$(gql "query { environments(projectId: \\\"$PROJECT_ID\\\") { edges { node { id name } } } }")
-          ENV_ID=$(echo "$ENVS" | jq -r ".data.environments.edges[].node | select(.name == \"$FEATURE_NAME\") | .id // empty")
-
+          ENV_ID=$(environment) || still_there "Railway did not say which environments there are"
           if [ -z "$ENV_ID" ]; then
-            echo "Warning: environment '$FEATURE_NAME' not found, may already be deleted."
+            echo "There is no environment '$FEATURE_NAME' (any more), so there is nothing to delete."
             exit 0
           fi
 
           echo "Deleting Railway environment '$FEATURE_NAME' (ID: $ENV_ID)..."
-          gql "mutation { environmentDelete(id: \\\"$ENV_ID\\\") }"
+          if ! gql "mutation { environmentDelete(id: \\\"$ENV_ID\\\") }" >/dev/null; then
+            # The first try may have worked without its answer arriving.
+            ENV_ID=$(environment) || still_there "Railway did not confirm that it is deleted"
+            [ -z "$ENV_ID" ] || still_there "Railway refused to delete it"
+          fi
           echo "Railway environment '$FEATURE_NAME' deleted."

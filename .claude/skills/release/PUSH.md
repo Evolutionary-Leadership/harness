@@ -65,7 +65,8 @@ plain worktree path, under a stamp that `verify` accepts.
 sandbox, `origin` is a local git proxy that allows pushes only to the
 session's own `claude/<branch>`; a push to `preprod` is rejected with HTTP
 403, and the dry run learns that before anything is sent. Call
-`mcp__github__push_files` with `owner` and `repo` from step 1, `branch`
+the GitHub MCP tool whose name ends in `push_files` (`mcp__github__push_files`,
+or the same behind another connector's name) with `owner` and `repo` from step 1, `branch`
 `preprod`, the message above, and `files` holding the same paths and
 contents; it creates a single commit on `origin/preprod` and modifies nothing
 locally. The shipped PreToolUse hook `release-push-gate.sh` pre-approves
@@ -73,10 +74,12 @@ exactly this call while the authority stamp is present: `branch` `preprod`,
 `.release-description.md` among the files, and nothing but it,
 `CHANGELOG.md` and `release-notes/*.md`. If the call returns an error, surface
 it and stop; the direct push was refused already, so there is nothing to
-retry.
+retry. **A session without such a tool, or whose user ruled connectors out,
+cannot make this push**: stand down with `reason: capability-missing` and say
+that a session with the GitHub tool, or a person at a machine, runs `/release`.
 
 **On a permission-layer refusal, stand down; do not route around it.** A
-refusal of the push, or of the `mcp__github__push_files` call, is a decision
+refusal of the push, or of the `push_files` call, is a decision
 about this action. Reaching the same outcome by the other route is the same
 act. Emit the stand-down block (`getting-started`, Step 3c) with
 `reason: authority-not-granted`, a `done:` naming what did land (the merge to
@@ -87,7 +90,7 @@ refused. The git push:
       `--dry-run` twin) to `permissions.allow` in `.claude/settings.json`, which
       `/harness-upgrade` brings from the template; or a person types `/release`
 
-The `mcp__github__push_files` call, where no settings rule applies (the hook
+The `push_files` call, where no settings rule applies (the hook
 is the bridge there, and it already had its say):
 
     unblock: a person types `/release` in this session

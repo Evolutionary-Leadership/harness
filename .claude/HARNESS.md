@@ -84,15 +84,15 @@ agent-authority: release
   `feature-branch-checks.yml` runs it as the `check` job on every `claude/**`
   code push (feedback before the merge PR exists) and on the PR to
   `preprod`; the PR run is the gate, and `/to-preprod` polls its conclusion
-  on the PR head, merging only on success, within a 12-minute budget. A push
-  touching only the feature context skips it.
+  on the PR head, merging only on success, within a 12-minute budget. A job that
+  never reached the command is started again once, a red one never.
 - **`tests`**: the test command, run by the `tests` job of the same workflow
   beside a Postgres service (`TEST_DATABASE_URL` and `DATABASE_URL` are
   `postgres://postgres:postgres@localhost:5432/app_test`); the gate then
   waits for both run names. The gate is these two lines and nothing else;
   `/implement`'s full check runs `check:` then `tests:`.
-- **`reviewers`**: default reviewers assigned by `/review`. **`registry`**:
-  `off` makes Capture skip the System Registry lookup entirely.
+- **`reviewers`**: who `/review` asks. **`registry`**: `off` says the prefix is
+  this repository's own. **`hooks`**: `own` silences `harness-hooks.mjs`.
 - **`agent-authority`**: the production-reaching skills a session may
   complete without a person present, space or comma separated; absent or
   empty grants none. Only `release`, `hotfix` and `rollback` are gated;
@@ -106,8 +106,8 @@ agent-authority: release
 
 ### The registry keys and the spec loop's keys
 
-`change-prefix` and `system-key` are this repository's identity in the System
-Registry, written by `/setup` when it can. `spec_product` and `gate-mode` are
+`change-prefix` and `system-key` say who this repository's changes belong to;
+`/setup` writes them when it can. `spec_product` and `gate-mode` are
 the spec loop, asleep while `spec_product` is; `.claude/SPEC-LOOP.md` owns it.
 
 - **`spec_product`**: the Spec Universe product slug, and the switch for the
@@ -117,14 +117,14 @@ the spec loop, asleep while `spec_product` is; `.claude/SPEC-LOOP.md` owns it.
   axis falls back to the tracker's spec issue, `/to-spec` writes a spec issue
   rather than proposals, `/feature` neither captures a change view nor
   retrieves. Naming a product wakes all of it.
-- **`change-prefix`**: the registry-issued prefix every change key carries
-  (`MYPR-7`, never `MYPR-007`), a cache of an immutable fact (`SPEC-LOOP.md`,
-  "The change key"), verified when the line is written and never again,
-  except that where `REGISTRY_URL` and `REGISTRY_TOKEN` are both set and
-  `registry:` is not `off`, `/feature` re-checks it at Capture, refusing only
-  on an answer (resolves to nothing, or to a different system), never on an
-  outage. **Not switched by `spec_product`**: every `/feature` mints a key
-  and opens a work item. Without the line, phase 0 stops and names it.
+- **`change-prefix`**: the prefix every change key carries (`MYPR-7`, never
+  `MYPR-007`): the one the System Registry issued, or with `registry: off` one
+  of the repository's own. For good, because keys outlive it. **Every `/feature`
+  mints a key**, whatever `spec_product` says. `change-prefix.sh check` is what
+  reads the line: it goes on, asks a person once when there is none (`set`
+  records the answer), or stops and names every way out. With `REGISTRY_URL` and
+  `REGISTRY_TOKEN` set and no `registry: off` it asks the registry, and stops
+  only on an answer, never on an outage.
 - **`system-key`**: the permanent key of the system `change-prefix` resolved
   to when `/setup` verified it. Never used to look anything up: an
   **assertion**, not a cache, so a later `/feature` can tell "still the same
@@ -388,9 +388,9 @@ Environment limits, not fixable by a grant; name them rather than retry:
   `feature/<name>` branch left behind when a release bypassed the chain:
   report `reason: capability-missing`, name the branch, never call it done.
 - **Push to `preprod` or `main` with `git`.** Same proxy rule. `/release`
-  uses `mcp__github__push_files`, which goes through api.github.com.
-- **Write the contents API through the proxy.** It refuses every such write
-  with 403; a journey write pushes its branch instead and the sweep uses MCP.
+  uses the GitHub tool `push_files`, which goes through api.github.com.
+- **Write the contents API through the proxy.** It refuses every such write;
+  journey writes and claims push instead. How to do the rest: `GITHUB.md`.
 
 ### The variants differ only in the Railway steps
 
@@ -417,7 +417,7 @@ by the path itself, in this precedence (the first matching rule wins):
 | Starter (docs) | `docs/**`, `scripts/**` | Same write-once rule; a partial `docs/` tree gets only its missing pieces |
 | Managed (named) | `scripts/check-spec.mjs`, `gate-run.mjs`, `judge-plan.mjs`, `retrieval.mjs`, `spec-test-claims.mjs` (the spec loop, inert while `spec_product` is unset) and `scripts/strip-em-dash.sh` (the em-dash hook's helper) | Named exceptions to the starter prefix: replaced, so a fix reaches you |
 | Managed (workflows) | The `.github/workflows/*.yml` the harness ships | Replaced with the target version's content |
-| Managed (`.claude/`) | `hooks/`, `skills/`, `scripts/`, `agents/`, `HARNESS.md`, `JOURNEY.md`, `SPEC-LOOP.md`, `journey-bindings.json`, `harness-manifest.json` | Replaced. Do not edit; your changes are overwritten |
+| Managed (`.claude/`) | `hooks/`, `skills/`, `scripts/`, `agents/`, `coordination/` (the texts on that branch), `HARNESS.md`, `JOURNEY.md`, `GITHUB.md`, `SPEC-LOOP.md`, `journey-bindings.json`, `harness-manifest.json`, `harness-hooks.json` (the hooks as `settings.json` should wire them) | Replaced. Do not edit; your changes are overwritten |
 | Project-owned | Everything the harness never shipped: `CLAUDE.md`, your application code, skills and agents you added | Never touched |
 
 Retired harness files are removed only inside the managed `.claude/` trees

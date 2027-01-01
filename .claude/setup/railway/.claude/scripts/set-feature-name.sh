@@ -7,9 +7,9 @@
 #
 # --no-push commits without pushing, so the next push carries the name. It is
 # how a session restores a name it lost after /to-preprod opened its PR: a
-# push of its own would be a naming push, which on Railway provisions the
-# feature environment the merge path has just torn down, while the recovery
-# push that follows it is one provisioning skips.
+# push of its own would be a naming push, which on Railway starts provisioning
+# and puts .railway-url on the open PR's head as a commit no check runs on,
+# while the recovery push that follows it is one provisioning skips.
 #
 # --preview=yes|no (default no) is line 2 of .harness-feature, `preview: yes`
 # or `preview: no`. Feature environments are opt-in: the railway variant's

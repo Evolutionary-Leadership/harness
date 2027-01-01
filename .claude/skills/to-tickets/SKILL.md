@@ -112,8 +112,8 @@ downstream reader reads, and they read it once.
 
 #### S and M: the checklist
 
-One update of the work item's body (`gh issue edit --body`, or
-`issue_write` update where `gh` is absent): read the body, replace the
+One update of the work item's body (`gh api -X PATCH`, in
+`.claude/GITHUB.md`): read the body, replace the
 contents of `## Tickets` with the checklist, and leave every other section
 as it was. One line per ticket, in dependency order, in exactly this
 grammar:
@@ -138,7 +138,7 @@ substitutes real numbers as it goes, creating in dependency order.
 
 ```bash
 set -e
-R=$(gh repo view --json nameWithOwner --jq .nameWithOwner)
+R=$(bash .claude/scripts/github.sh repo)
 PARENT=<spec issue number>
 D=$(mktemp -d)
 cat > "$D/T1.md" <<'EOF'

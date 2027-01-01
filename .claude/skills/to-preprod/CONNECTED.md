@@ -95,7 +95,7 @@ key>` for a proposal to decide, `{SPEC_UNIVERSE_URL}/changes/<KEY>` for the chan
 **Record the run.** The script writes `.harness/gate-runs/<KEY>-<n>.json` and prints its path on
 the `Run record:` line. The record is COMMITTED and reaches `preprod`: it is the ledger the
 false-drift rate is computed from after ten features, and a ledger that dies at the merge is no
-ledger. Post the same rows as one comment on the change's work item (`mcp__github__add_issue_comment`),
+ledger. Post the same rows as one comment on the change's work item (`.claude/GITHUB.md`),
 asking in one line for the disposition (`true-drift` where the row was a real regression,
 `false-drift` where it was not), and re-run the command with `--disposition-url=<that comment's
 URL>` so the record points at where the answer will be written. The record rides in the signal

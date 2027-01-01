@@ -1,7 +1,7 @@
 ---
 name: status
 description: Show team dashboard. Active features, pending PRs, unreleased changes, and production status.
-allowed-tools: Bash(git *), Bash(gh *), Read, Glob, Grep
+allowed-tools: Bash(git *), Bash(bash .claude/scripts/*), Read, Glob, Grep
 ---
 
 # Team status dashboard
@@ -25,7 +25,15 @@ Run these commands and collect the output:
 
 For each feature branch, check if there's an open PR:
 
-    gh pr list --base preprod --state open --json number,title,headRefName,reviews,statusCheckRollup --jq '.[]'
+    bash .claude/scripts/github.sh pulls --base=preprod --checks
+
+The last line says how many were found. **Only `answered: 0` is "none".** When it
+stops with `not answered`, say that the pull requests could not be read, and why.
+
+**What else somebody should hear** (a newer harness, hooks an upgrade left behind,
+an open issue about known vulnerabilities; nothing printed means nothing to say):
+
+    bash .claude/scripts/notices.sh
 
 **Latest release:**
 
@@ -60,8 +68,9 @@ Present the data as a concise, scannable dashboard:
 
     Production: v1.1.0 (tagged 2024-03-15)
 
-If there are no feature branches, PRs, or tags, say so clearly. Don't show
-empty sections; skip them.
+Put each line `notices.sh` printed under the dashboard as it is. If there are no
+feature branches, PRs, or tags, say so clearly. Don't show empty sections; skip
+them.
 
 ### 4. Highlight action items
 

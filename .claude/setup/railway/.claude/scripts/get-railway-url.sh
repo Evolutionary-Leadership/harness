@@ -19,7 +19,9 @@ set -euo pipefail
 #
 # Output:
 #   stdout: the URL on success, nothing on miss.
-#   stderr: human-readable progress and miss diagnostics.
+#   stderr: human-readable progress and miss diagnostics, and the environment's
+#           storage note when the workflow left one: line 2 of .railway-url,
+#           there only when the app's storage does not work.
 # Exit code:
 #   0 always (so PostToolUse hooks never fail Claude's tool calls).
 
@@ -49,10 +51,18 @@ read_url() {
   git show "origin/$FEATURE_BRANCH:.railway-url" 2>/dev/null || return 1
 }
 
+# The file as read, split: the URL for the caller, the note for the reader.
+print_url() {
+  local note
+  printf '%s\n' "$1" | head -n1
+  note=$(printf '%s\n' "$1" | sed -n 2p)
+  [[ -z "$note" ]] || echo "Note for this feature environment: $note" >&2
+}
+
 # One fetch. Without --wait this is the whole script.
 URL=$(read_url || echo "")
 if [[ -n "$URL" ]]; then
-  echo "$URL"
+  print_url "$URL"
   exit 0
 fi
 
@@ -71,7 +81,7 @@ for SLEEP_FOR in "${WAITS[@]}"; do
   sleep "$SLEEP_FOR"
   URL=$(read_url || echo "")
   if [[ -n "$URL" ]]; then
-    echo "$URL"
+    print_url "$URL"
     exit 0
   fi
 done

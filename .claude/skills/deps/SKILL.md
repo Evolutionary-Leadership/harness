@@ -1,7 +1,7 @@
 ---
 name: deps
 description: Review and handle Dependabot PRs. Group by risk, batch-merge safe patches, flag breaking changes.
-allowed-tools: Bash(git *), Bash(gh *), Read, Glob, Grep
+allowed-tools: Bash(git *), Bash(gh api *), Bash(bash .claude/scripts/*), Bash(node .claude/scripts/*), Read, Glob, Grep
 ---
 
 # Handle dependency updates
@@ -13,9 +13,16 @@ flag breaking changes for human review.
 
 ### 1. List open dependency PRs
 
-    gh pr list --state open --author "app/dependabot" --json number,title,body,labels,createdAt --jq '.[]'
+    bash .claude/scripts/github.sh pulls --author=dependabot --json
 
-If no Dependabot PRs are open, inform the user and exit.
+The last line says how many were found. Only on `answered: 0` tell the user that
+none are open, and exit. When it stops with `not answered`, say that they could
+not be read, and why: a session that cannot see them must not call it none.
+
+Then see whether one of them solves a known vulnerability, and put that one
+first:
+
+    node .claude/scripts/advisories.mjs open
 
 ### 2. Categorize by risk level
 
@@ -62,9 +69,13 @@ Ask the user what they'd like to do:
 
 ### 5. Execute merges (if requested)
 
-For each PR the user approves:
+For each PR the user approves, with `O/R` from `github.sh repo`:
 
-    gh pr merge <number> --merge
+    gh api -X PUT repos/O/R/pulls/<number>/merge -f merge_method=merge
+
+`"merged": true` in the answer is a merge. Anything else is not: name the reason
+GitHub gives. A merge that a cloud session is refused goes by the other routes in
+`.claude/GITHUB.md`, or to the user.
 
 Report results:
 

@@ -82,6 +82,11 @@ apply() {
   echo changed
 }
 
+# No branch to mirror onto: the script that owns it makes one, with its texts.
+if HEADS=$(git ls-remote --heads "$REMOTE" "refs/heads/$BRANCH" 2>/dev/null) && [ -z "$HEADS" ]; then
+  bash "$HERE/claim-grant.sh" --upkeep || say "$BRANCH is missing and could not be made; run the workflow 'Harness bootstrap' (harness-bootstrap.yml)"
+fi
+
 landed=""
 for attempt in $(seq 1 "$ATTEMPTS"); do
   if ! git fetch -q "$REMOTE" "$BRANCH" 2>/dev/null; then

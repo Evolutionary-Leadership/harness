@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
@@ -25,8 +26,22 @@ import type { TestProject } from "vitest/node";
  * URL itself is only ever connected to, never migrated, never truncated.
  */
 
-/** The migrated database every file clones. Postgres allows any database as a template for its owner. */
-export const TEMPLATE_DATABASE = "template_app";
+/**
+ * The migrated database every file clones, under a name of this run's own.
+ *
+ * Two runs on one server (two sessions, or a watch run beside a full one) used
+ * to share one name, and each began by dropping it WITH (FORCE): the second
+ * took the template away from under the first. Postgres allows any database as
+ * a template for its owner.
+ */
+export const TEMPLATE_DATABASE = `template_app_${randomUUID().replaceAll("-", "").slice(0, 12)}`;
+
+/** Did the server itself not answer? postgres.js puts the code on the error or on its cause. */
+function serverIsDown(error: unknown): boolean {
+  const code = (e: unknown) => (e as { code?: string } | undefined)?.code;
+  const codes = [code(error), code((error as { cause?: unknown } | undefined)?.cause)];
+  return codes.some((c) => c === "ECONNREFUSED" || c === "ENOTFOUND" || c === "CONNECT_TIMEOUT");
+}
 
 declare module "vitest" {
   export interface ProvidedContext {
@@ -111,11 +126,16 @@ async function buildTemplate(serverUrl: string): Promise<void> {
       );
     }
 
-    // A stale template from an interrupted run would carry an older schema.
-    // FORCE disconnects anything still attached to it.
-    await admin.unsafe(`DROP DATABASE IF EXISTS "${TEMPLATE_DATABASE}" WITH (FORCE)`);
     await admin.unsafe(`CREATE DATABASE "${TEMPLATE_DATABASE}"`);
   } catch (cause) {
+    if (serverIsDown(cause)) {
+      throw new Error(
+        "Nothing answers at TEST_DATABASE_URL: the Postgres it points at is not running.\n" +
+          "Start one with: unset TEST_DATABASE_URL; export TEST_DATABASE_URL=$(bash scripts/test-db.sh)\n" +
+          "(the script hands back a URL that is already set, without looking whether it answers).",
+        { cause },
+      );
+    }
     throw new Error(
       `Could not create the template database "${TEMPLATE_DATABASE}" on TEST_DATABASE_URL.\n` +
         "The role in that URL needs CREATEDB (scripts/test-db.sh starts a cluster whose role has it).",
@@ -163,6 +183,13 @@ export default async function setup(project: TestProject): Promise<() => Promise
   project.provide("testTemplateDatabase", TEMPLATE_DATABASE);
 
   return async () => {
-    if (stopContainer) await stopContainer();
+    if (stopContainer) return stopContainer();
+    // An adopted server outlives the run, so the run cleans up after itself.
+    const admin = postgres(serverUrl, { max: 1, onnotice: () => {} });
+    try {
+      await admin.unsafe(`DROP DATABASE IF EXISTS "${TEMPLATE_DATABASE}" WITH (FORCE)`);
+    } finally {
+      await admin.end({ timeout: 5 });
+    }
   };
 }

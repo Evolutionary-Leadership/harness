@@ -104,7 +104,7 @@ Things that have already cost someone a session.
 A change is done when all of these hold:
 
 - `pnpm verify` passes (`check:docs && typecheck && lint && test:unit && test:int`)
-- `pnpm check:audit` reports no high or critical advisory (CI runs it on every PR)
+- `pnpm check:audit` says this change brings in no high or critical advisory (CI runs it on every PR)
 - New behaviour has at least one test, at the LOWEST tier that can hold it
 - Every external input (form data, request body, search params, env var) is
   validated with Zod at the boundary

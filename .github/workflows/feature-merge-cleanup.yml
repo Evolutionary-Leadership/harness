@@ -11,15 +11,20 @@ jobs:
       github.event.pull_request.merged == true &&
       startsWith(github.event.pull_request.head.ref, 'feature/')
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
     steps:
+      # Whoever opens a pull request chooses the name of its branch, so the name
+      # reaches every script through env:, as data, and never as part of the
+      # script's text.
       - name: Delete feature branch
         run: |
-          BRANCH="${{ github.event.pull_request.head.ref }}"
-          gh api -X DELETE "repos/${{ github.repository }}/git/refs/heads/$BRANCH" \
+          gh api -X DELETE "repos/$REPO/git/refs/heads/$BRANCH" \
             || echo "Warning: branch may already be deleted."
         env:
+          BRANCH: ${{ github.event.pull_request.head.ref }}
+          REPO: ${{ github.repository }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       # The feature-context file and the journey record (see
@@ -30,10 +35,9 @@ jobs:
       # coordination record a skipped retirement left behind goes too.
       - name: Remove leftover feature context and journey record
         run: |
-          SLUG="${{ github.event.pull_request.head.ref }}"
-          SLUG="${SLUG#feature/}"
+          SLUG="${BRANCH#feature/}"
           git clone --depth 1 --branch preprod \
-            "https://x-access-token:${GITHUB_TOKEN}@github.com/${{ github.repository }}.git" preprod-clone
+            "https://x-access-token:${GITHUB_TOKEN}@github.com/$REPO.git" preprod-clone
           cd preprod-clone
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
@@ -44,7 +48,7 @@ jobs:
           # A claim nobody answered (claim.sh); past the merge nobody will.
           [ -d .harness/claims ] && LEFT="$LEFT .harness/claims"
           if [ -n "$LEFT" ]; then
-            git rm -q -r $LEFT
+            git rm -q -r -- $LEFT
             git commit -m "chore: remove feature context for merged ${SLUG}"
             git push origin preprod \
               || echo "Warning: could not push context cleanup to preprod (branch protection?)."
@@ -60,4 +64,6 @@ jobs:
               || echo "Warning: could not retire features/${SLUG}.md on coordination."
           fi
         env:
+          BRANCH: ${{ github.event.pull_request.head.ref }}
+          REPO: ${{ github.repository }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

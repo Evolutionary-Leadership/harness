@@ -60,6 +60,10 @@ fi
 echo ""
 echo "=========================================="
 echo "  Feature environment: $URL"
+# The helper has just fetched the branch. Line 2 is there only when the
+# environment's storage does not work, and says which variables are empty.
+NOTE=$(git show "origin/$FEATURE_BRANCH:.railway-url" 2>/dev/null | sed -n 2p || true)
+[[ -z "$NOTE" ]] || echo "  $NOTE: do not test uploads or downloads here before that is fixed."
 echo "  Railway redeploys the feature environment on every push to $FEATURE_BRANCH."
 echo "=========================================="
 exit 0

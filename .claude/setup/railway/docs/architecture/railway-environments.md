@@ -42,7 +42,8 @@ environment, all isolated.
   the same branch. Do not hand-repair a Railway environment before
   re-triggering.
 - **A merge to preprod does not provision.** `/to-preprod`'s push is skipped by
-  the provisioning workflow, because that push is a teardown.
+  the provisioning workflow, because that push ends the feature. The merge
+  deletes the environment; a merge the checks refuse leaves it running.
 
 ## Deploy settings
 
@@ -143,7 +144,17 @@ libraries handle this automatically when given the base endpoint.
 
 **Environment isolation:** Each environment's bucket is completely separate.
 Feature environments get their own bucket with isolated credentials,
-so you won't accidentally touch production data.
+so you won't accidentally touch production data. A feature environment never
+holds preprod's keys: copies that came along with the fork are replaced or
+removed.
+
+**When a feature environment has no storage, you hear it.** The five variables
+are references to a bucket by name, and one to a bucket the environment lacks
+is empty rather than an error. So every provisioning run points them at the
+bucket the app on preprod refers to and checks that each has a value. If not,
+the run warns, and line 2 of `.railway-url` says `storage: empty` with the
+names. Look in the Railway dashboard whether that bucket is in the feature
+environment. Without line 2, storage works.
 
 **Region:** Every service in every environment (production, preprod, and
 every feature branch) defaults to **EU West (Amsterdam)**; none land in a
@@ -213,8 +224,8 @@ one does change. The rules:
   value until it is torn down.
 - Do not commit the file under a `chore(context):` subject: provisioning
   skips those pushes.
-- The to-preprod workflow strips the file on the merge path, the moment it
-  deletes the environment (a review keeps both), and the cleanup workflow
+- The to-preprod workflow strips the file on the merge path, before the merge
+  that deletes the environment (a review keeps both until then), and the cleanup workflow
   removes one that reached `preprod` anyway, so production and preprod never
   see it.
 
@@ -273,12 +284,20 @@ to 8 minutes. It always exits 0 and prints one of three lines:
 |---|---|
 | `deploy-verified:` | The environment serves the expected commit |
 | `deploy-equivalent:` | It serves an older commit, and no path Railway watches differs between the two, so no deploy was due |
-| `deploy-pending:` | Neither. `reason=not-live`: the deploy is still to come. `reason=watch-paths-unseen`: whether one is due could not be seen from here |
+| `deploy-pending:` | Neither. `reason=not-merged`: the Action has not merged your push yet. `reason=not-live`: it has, and the deploy is still to come. `reason=watch-paths-unseen`: whether one is due could not be seen from here |
+
+After `/to-preprod`, `bash .claude/scripts/verify-deploy.sh preprod` waits for
+the merge that carries your push and then for its deploy. For production give the
+commit: `bash .claude/scripts/verify-deploy.sh production <sha>`.
+Their addresses are the `production-url:` and `preprod-url:` lines of
+`.harness-version`; edit them when you add a custom domain.
 
 "Equivalent" rests on the watch paths Railway holds, never on the ones in
 `railway.json`. Only a workflow has the token to ask for them, so a session
 takes the answer from the commit status `verify-deploy.yml` left, and says
-pending when there is none.
+pending when there is none. A difference in nothing but `.harness/`,
+`.harness-feature`, `.railway-url` and `.pr-description.md` needs no answer:
+those are in no build.
 
 The headers come from the app itself (starter:
 `server.js` middleware; foundation: `next.config.ts` `headers()`);

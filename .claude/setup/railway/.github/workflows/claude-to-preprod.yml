@@ -7,11 +7,8 @@ on:
     paths:
       - '.pr-description.md'
 
-concurrency:
-  group: to-preprod-${{ github.ref_name }}
-  cancel-in-progress: true
-
-# Two jobs, and the split is the point. `gate` merges the session commit
+# Three jobs, and the split is the point. `signal` looks whether this push
+# asks for a merge at all. `gate` merges the session commit
 # into feature/<name>, strips the signal files, pushes once as the PAT,
 # opens the PR and waits for CI; none of that touches preprod, so it holds
 # no lock and runs in parallel with every other writer. `merge` holds the
@@ -20,11 +17,58 @@ concurrency:
 # used to hold that lock for all ten, which serialised every merge and
 # every release behind it.
 jobs:
-  gate:
+  # A `paths:` filter matches a file that was removed as well as one that was
+  # written, so a push that only takes .pr-description.md away starts this
+  # workflow too. It asks for nothing. That has to be known before anything
+  # else happens, the lock below included: a push that does nothing may not
+  # cut off a merge that is under way.
+  signal:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      present: ${{ steps.look.outputs.present }}
+    steps:
+      - name: Look for the signal file in the pushed commit
+        id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          for _try in 1 2 3; do
+            if ANSWER=$(gh api "repos/$REPO/contents/.pr-description.md?ref=$SHA" --jq .path 2>&1); then
+              echo "present=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            case "$ANSWER" in
+              *"HTTP 404"*)
+                echo "present=false" >> "$GITHUB_OUTPUT"
+                echo "::notice::${SHA:0:7} has no .pr-description.md, so this push asks for no merge and nothing was merged. /to-preprod commits that file."
+                exit 0 ;;
+            esac
+            sleep 3
+          done
+          echo "::error::Could not see whether ${SHA:0:7} carries .pr-description.md ($ANSWER), so nothing was merged. Run this workflow again."
+          exit 1
+
+  gate:
+    needs: signal
+    if: needs.signal.outputs.present == 'true'
+    runs-on: ubuntu-latest
+    # Three rounds of the poll below, the mergeable probe and the checkout.
+    timeout-minutes: 60
+    # One gate per session branch: a newer signal takes over from an older one.
+    concurrency:
+      group: to-preprod-${{ github.ref_name }}
+      cancel-in-progress: true
     permissions:
       contents: write
       pull-requests: write
+      # actions: write starts a job again that never reached the project's own
+      # command, and stops one whose containers never came up.
+      actions: write
       # checks: read is required by the CI merge gate below: it reads the
       # 'check' run's conclusion on the PR head via the default token, which
       # otherwise gets no checks scope on private repos.
@@ -36,20 +80,26 @@ jobs:
       review: ${{ steps.pr.outputs.review }}
     steps:
       - uses: actions/checkout@v7
+        timeout-minutes: 5
         with:
           fetch-depth: 0
           filter: blob:none
 
       - name: Extract feature name from branch
         id: feature
+        # The branch name is chosen by whoever pushes, so it comes in as data
+        # and never as part of the script, and only a name made of plain
+        # characters goes on: every later step uses what this one puts out.
+        env:
+          SHA: ${{ github.sha }}
+          BRANCH: ${{ github.ref_name }}
         run: |
-          BRANCH="${{ github.ref_name }}"
           WITHOUT_PREFIX="${BRANCH#claude/}"
           CODENAME="${WITHOUT_PREFIX%-*}"
           # Prefer the committed slug in .harness-feature; fall back to the
           # random session codename. Keep this validation identical to
           # .claude/scripts/resolve-feature-name.sh and the other workflows.
-          SLUG="$(git show "${{ github.sha }}:.harness-feature" 2>/dev/null | head -n1 | tr -d '[:space:]' || true)"
+          SLUG="$(git show "$SHA:.harness-feature" 2>/dev/null | head -n1 | tr -d '[:space:]' || true)"
           if printf '%s' "$SLUG" | grep -Eq '^[a-z0-9][a-z0-9-]{0,40}$' && [ "$SLUG" != preprod ] && [ "$SLUG" != dev ] && [ "$SLUG" != main ]; then FEATURE_NAME="$SLUG"; else FEATURE_NAME="$CODENAME"; fi
           # A branch that named itself and then lost .harness-feature did not
           # choose its codename. The usual way to lose it is merging
@@ -62,87 +112,55 @@ jobs:
           # Commits already on preprod are excluded, so a merged feature's name
           # never binds the next session cut from it. Forge decision record 0042.
           if [ "$FEATURE_NAME" = "$CODENAME" ]; then
-            LOST=$(git log --format=%s "origin/preprod..${{ github.sha }}" 2>/dev/null \
+            LOST=$(git log --format=%s "origin/preprod..$SHA" 2>/dev/null \
               | sed -n 's/^chore: set feature name (\([a-z0-9][a-z0-9-]*\))$/\1/p' | head -n1)
             if [ -n "$LOST" ] && [ "$LOST" != "$CODENAME" ]; then
-              echo "::error::This branch set the feature name '$LOST', but .harness-feature is gone from ${{ github.sha }}, usually because feature/$LOST was merged back after its PR opened. Nothing was created or merged: the codename would have opened feature/$CODENAME beside it. If '$LOST' is this session's feature, restore it without a push of its own ('bash .claude/scripts/set-feature-name.sh --no-push $LOST') and push again; if it arrived with someone else's branch, name this session's own feature instead."
+              echo "::error::This branch set the feature name '$LOST', but .harness-feature is gone from $SHA, usually because feature/$LOST was merged back after its PR opened. Nothing was created or merged: the codename would have opened feature/$CODENAME beside it. If '$LOST' is this session's feature, restore it without a push of its own ('bash .claude/scripts/set-feature-name.sh --no-push $LOST') and push again; if it arrived with someone else's branch, name this session's own feature instead."
               exit 1
             fi
           fi
+          case "$FEATURE_NAME" in
+            "" | -* | *[!A-Za-z0-9._-]*)
+              echo "::error::'$FEATURE_NAME' cannot be used as a feature name: letters, digits, dots, dashes and underscores only. Rename the branch, or name the feature with set-feature-name.sh."
+              exit 1 ;;
+          esac
           echo "name=$FEATURE_NAME" >> "$GITHUB_OUTPUT"
           echo "branch=feature/$FEATURE_NAME" >> "$GITHUB_OUTPUT"
 
       - name: Read the review flag from the signal file
         id: signal
+        env:
+          SHA: ${{ github.sha }}
         run: |
-          # Two decisions below turn on this one flag: whether the Railway
-          # environment is torn down, and whether .railway-url is stripped
-          # from the branch. Both must agree, so the flag is parsed once
-          # here rather than twice further down.
+          # Two decisions below turn on this one flag: which files are stripped
+          # from the branch, and whether the PR is merged or left open. Both
+          # must agree, so the flag is parsed once here rather than twice
+          # further down.
           #
           # Read it from the pushed commit, not the working tree: the merge
           # step runs after this one, and the strip it ends in removes the
           # file from the branch.
-          REVIEW=$(git show "${{ github.sha }}:.pr-description.md" 2>/dev/null \
+          REVIEW=$(git show "$SHA:.pr-description.md" 2>/dev/null \
             | sed -n '/^---$/,/^---$/{ /^review:/{ s/^review: *//; p; } }' \
             | head -n1 | tr -d '[:space:]')
-          # Anything but an explicit true is a merge: an unreadable or absent
-          # signal file must not leave a merged feature's environment running.
+          # Anything but an explicit true is a merge.
           [ "$REVIEW" = "true" ] || REVIEW=false
           echo "review=$REVIEW" >> "$GITHUB_OUTPUT"
           echo "Review mode: $REVIEW"
 
-      - name: Delete Railway environment
-        # Merge path only. A PR opened by /review keeps its environment: humans
-        # are about to exercise the change on the URL of the feature
-        # environment, and tearing it down under them is what made the workflow
-        # republish .railway-url after cleanup, which is how the URL leaked into
-        # preprod.
-        if: env.RAILWAY_ACCOUNT_TOKEN != '' && env.RAILWAY_PROJECT_ID != '' && steps.signal.outputs.review != 'true'
-        env:
-          RAILWAY_ACCOUNT_TOKEN: ${{ secrets.RAILWAY_ACCOUNT_TOKEN }}
-          RAILWAY_PROJECT_ID: ${{ secrets.RAILWAY_PROJECT_ID }}
-        run: |
-          FEATURE_NAME="${{ steps.feature.outputs.name }}"
-          PROJECT_ID="$RAILWAY_PROJECT_ID"
-          API_URL="https://backboard.railway.com/graphql/v2"
-
-          gql() {
-            local resp
-            resp=$(curl -s -X POST "$API_URL" \
-              -H "Authorization: Bearer $RAILWAY_ACCOUNT_TOKEN" \
-              -H "Content-Type: application/json" \
-              -d "{\"query\":\"$1\"}") || true
-            if echo "$resp" | jq . >/dev/null 2>&1; then
-              echo "$resp"
-            else
-              echo '{"data":null}'
-            fi
-          }
-
-          ENVS=$(gql "query { environments(projectId: \\\"$PROJECT_ID\\\") { edges { node { id name } } } }")
-          ENV_ID=$(echo "$ENVS" | jq -r ".data.environments.edges[].node | select(.name == \"$FEATURE_NAME\") | .id // empty")
-
-          if [ -z "$ENV_ID" ]; then
-            echo "No Railway environment '$FEATURE_NAME' found, nothing to delete."
-            exit 0
-          fi
-
-          echo "Deleting Railway environment '$FEATURE_NAME' (ID: $ENV_ID)..."
-          gql "mutation { environmentDelete(id: \\\"$ENV_ID\\\") }"
-          echo "Railway environment deleted. The push that follows will not trigger a deploy."
-
-
       - name: Merge claude/ into feature/, strip the signal files and push
         id: push
         env:
+          CHECKS_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          FEATURE_BRANCH: ${{ steps.feature.outputs.branch }}
+          CLAUDE_SHA: ${{ github.sha }}
+          REVIEW: ${{ steps.signal.outputs.review }}
           GH_TOKEN: ${{ secrets.PAT_TOKEN }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
-          FEATURE_BRANCH="${{ steps.feature.outputs.branch }}"
-          CLAUDE_SHA="${{ github.sha }}"
 
           # Preflight: the push below and the PR step after it both need a
           # Personal Access Token. We deliberately do NOT fall back to
@@ -222,27 +240,30 @@ jobs:
           # this feature's name. The list is exported for the gate step's
           # recovery, which strips the same files again.
           #
-          # .railway-url is stripped on the merge path only. In review mode the
-          # environment it names is still running (the teardown above was
-          # skipped), and reviewers read the URL off the branch for the whole
-          # life of the PR. The /to-preprod run that lands the approved PR
-          # strips it then.
-          REVIEW="${{ steps.signal.outputs.review }}"
+          # .railway-url is stripped on the merge path only. In review mode
+          # reviewers read the URL off the branch for the whole life of the PR.
+          # The /to-preprod run that lands the approved PR strips it then.
           SIGNAL_FILES=".pr-description.md .harness-init .harness-feature"
           if [ "$REVIEW" != "true" ]; then
             SIGNAL_FILES="$SIGNAL_FILES .railway-url"
           fi
           # The feature environment's own variables (.harness/env/<name>.env) go
           # the same way and for the same reason: they belong to the environment
-          # the merge path just deleted, and a review keeps both. A file path,
+          # the merge deletes, and a review keeps both until then. A file path,
           # not the directory, so git rm needs no -r.
           if [ "$REVIEW" != "true" ]; then
             SIGNAL_FILES="$SIGNAL_FILES .harness/env/${FEATURE_BRANCH#feature/}.env"
           fi
           echo "signal_files=$SIGNAL_FILES" >> "$GITHUB_OUTPUT"
+          # On the merge path the strip says that a merge is under way. A
+          # publish of the feature environment's URL that is still running looks
+          # for this line on the tip and stands down, because its commit would
+          # leave a bot push on the PR head.
+          IN_FLIGHT=""
+          [ "$REVIEW" = "true" ] || IN_FLIGHT="Merge-in-flight: preprod"
           remove_signal_files() {
             git rm -f --ignore-unmatch $SIGNAL_FILES > /dev/null 2>&1 || true
-            git commit -m "chore: remove signal files" > /dev/null 2>&1 || true
+            git commit -m "chore: remove signal files" ${IN_FLIGHT:+-m "$IN_FLIGHT"} > /dev/null 2>&1 || true
           }
 
           # One push, as the PAT. A push authenticated as the checkout's
@@ -252,9 +273,30 @@ jobs:
           # remote URL, and the push resets the http extraheader that
           # checkout persisted, because git sends only that header when it
           # is set and ignores URL credentials.
-          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git"
+          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/$REPO.git"
           pat_push() {
             git -c "http.https://github.com/.extraheader=" push origin "$FEATURE_BRANCH"
+          }
+
+          # Have the checks of this head all run, or are they running? Only then
+          # is there something to go on with: a red or cancelled one, or none at
+          # all, needs a head of its own. So do greens from before the newest
+          # commit on preprod: they say nothing about the two together. The gate
+          # below awaits the same names.
+          checks_under_way() {
+            local name state since oldest="" busy="" awaited="check"
+            grep -q '^tests:' .harness-version 2>/dev/null && awaited="check tests"
+            grep -qE '^(check|tests):' .harness-version 2>/dev/null || return 1
+            for name in $awaited; do
+              read -r state since <<< "$(GH_TOKEN=$CHECKS_TOKEN gh api "/repos/$REPO/commits/$1/check-runs" \
+                --jq "[.check_runs[] | select(.name==\"$name\")] | max_by(.started_at) | [(.conclusion // .status // \"missing\"), (.started_at // \"1970-01-01T00:00:00Z\" | sub(\"\\\\.[0-9]+\"; \"\") | fromdate | tostring)] | join(\" \")" 2>/dev/null || echo "missing 0")"
+              case "$state" in
+                success) if [ -z "$oldest" ] || [ "$since" -lt "$oldest" ]; then oldest=$since; fi ;;
+                queued|in_progress|waiting|pending|requested) busy=true ;;
+                *) return 1 ;;
+              esac
+            done
+            [ -n "$busy" ] || [ "$(git log -1 --format=%ct origin/preprod)" -lt "$oldest" ]
           }
 
           # claude-to-feature-branch.yml fires on the same push when files
@@ -290,6 +332,16 @@ jobs:
               exit 0
             fi
 
+            # A second try after a gate that ran out of time changes the signal
+            # file and nothing that stays. A new commit on the same files would
+            # throw away the checks that are nearly done and start them from
+            # scratch, which is how a slow run never got anywhere.
+            if [ -n "$REMOTE_HEAD" ] && [ "$(git rev-parse 'HEAD^{tree}')" = "$(git rev-parse "$REMOTE_HEAD^{tree}")" ] && checks_under_way "$REMOTE_HEAD"; then
+              git reset -q --hard "$REMOTE_HEAD"
+              echo "feature/$FEATURE_BRANCH already carries the same files and its checks are green or running; going on with those."
+              exit 0
+            fi
+
             if pat_push; then
               echo "Pushed feature/$FEATURE_BRANCH on attempt $attempt."
               exit 0
@@ -305,10 +357,14 @@ jobs:
       - name: Create PR and gate on CI
         id: pr
         env:
+          CHECKS_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          FEATURE_BRANCH: ${{ steps.feature.outputs.branch }}
+          CLAUDE_SHA: ${{ github.sha }}
+          SIGNAL_FILES: ${{ steps.push.outputs.signal_files }}
+          REVIEW: ${{ steps.signal.outputs.review }}
           GH_TOKEN: ${{ secrets.PAT_TOKEN }}
         run: |
-          FEATURE_BRANCH="${{ steps.feature.outputs.branch }}"
-          CLAUDE_SHA="${{ github.sha }}"
           echo "feature_branch=$FEATURE_BRANCH" >> "$GITHUB_OUTPUT"
 
           git checkout "$FEATURE_BRANCH"
@@ -337,10 +393,8 @@ jobs:
           if [ -z "$TITLE" ]; then
             TITLE="Merge $FEATURE_BRANCH into preprod"
           fi
-          # Parsed once, in the "Read the review flag" step above, because the
-          # Railway teardown and the strip list needed the same answer before
-          # this step ran.
-          REVIEW="${{ steps.signal.outputs.review }}"
+          # REVIEW is parsed once, in the "Read the review flag" step above,
+          # because the strip list needed the same answer before this step ran.
           REVIEWERS=$(sed -n '/^---$/,/^---$/{ /^reviewers:/{ s/^reviewers: *//; p; } }' .pr-description.md)
 
           # Parse body: everything after the second ---
@@ -385,12 +439,12 @@ jobs:
           # the push step did and pushes as the PAT for the same reason it
           # did: only a user-identity push starts a check run. Each step is
           # its own shell, so both helpers are defined again here.
-          SIGNAL_FILES="${{ steps.push.outputs.signal_files }}"
+          IN_FLIGHT="Merge-in-flight: preprod"
           remove_signal_files() {
             git rm -f --ignore-unmatch $SIGNAL_FILES > /dev/null 2>&1 || true
-            git commit -m "chore: remove signal files" > /dev/null 2>&1 || true
+            git commit -m "chore: remove signal files" ${IN_FLIGHT:+-m "$IN_FLIGHT"} > /dev/null 2>&1 || true
           }
-          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git"
+          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/$REPO.git"
           pat_push() {
             git -c "http.https://github.com/.extraheader=" push origin "$FEATURE_BRANCH"
           }
@@ -469,8 +523,8 @@ jobs:
             head_is_bot() {
               local who=""
               for _try in 1 2 3; do
-                who=$(GH_TOKEN=${{ github.token }} gh api \
-                  "/repos/${{ github.repository }}/commits/$1" \
+                who=$(GH_TOKEN=$CHECKS_TOKEN gh api \
+                  "/repos/$REPO/commits/$1" \
                   --jq '[.author.login // "", .commit.author.email // ""] | join(" ")' 2>/dev/null || echo "")
                 if [ -n "${who// /}" ]; then break; fi
                 sleep 2
@@ -498,13 +552,65 @@ jobs:
             }
 
             # The newest run of one name on one head: its conclusion, else
-            # its status while it runs, else the synthetic 'missing'. The
-            # check-runs API needs checks:read; PAT_TOKEN may not carry that
-            # scope, so this one call uses the workflow's default token.
+            # its status while it runs, else the synthetic 'missing', and
+            # its id, which is the job's id too. The check-runs API needs
+            # checks:read; PAT_TOKEN may not carry that scope, so this and the
+            # calls below use the workflow's default token.
             run_state() {
-              GH_TOKEN=${{ github.token }} gh api \
-                "/repos/${{ github.repository }}/commits/$1/check-runs" \
-                --jq "[.check_runs[] | select(.name==\"$2\")] | max_by(.started_at) | (.conclusion // .status // \"missing\")" 2>/dev/null || echo missing
+              GH_TOKEN=$CHECKS_TOKEN gh api \
+                "/repos/$REPO/commits/$1/check-runs" \
+                --jq "[.check_runs[] | select(.name==\"$2\")] | max_by(.started_at) | [(.conclusion // .status // \"missing\"), (.id // 0 | tostring)] | join(\" \")" 2>/dev/null || echo "missing 0"
+            }
+
+            # Where in a job did it end, or where is it now? Two words and a
+            # step name, or nothing when that cannot be read:
+            #   before <step>   it ended before the project's own command
+            #   in <step>       it ended in that command: a red is a red test
+            #   at <step>       it is running, and is in this step now
+            #   hung <step>     it is running, and its containers have been
+            #                   coming up for over four minutes. The steps have
+            #                   limits of their own; these cannot have one
+            # "Run checks" and "Run tests" are the names of those commands in
+            # feature-branch-checks.yml. A job without such a step is not that
+            # workflow's, so where its command begins is not known: whatever
+            # ended it counts as that command.
+            place() {
+              local command="Run checks"
+              [ "$2" != tests ] || command="Run tests"
+              GH_TOKEN=$CHECKS_TOKEN gh api "/repos/$REPO/actions/jobs/$1" --jq "
+                (.steps // []) as \$s
+                | ([\$s[] | select(.name == \"$command\")][0].number // 0) as \$own
+                | if .conclusion == \"skipped\" then \"before the start of the job\"
+                  elif (\$s | length) == 0 then \"\"
+                  elif .conclusion == null then
+                    ([\$s[] | select(.status == \"in_progress\")][0]) as \$now
+                    | if \$now == null then \"at the start of the job\"
+                      elif (\$now.name == \"Initialize containers\" or \$now.name == \"Set up job\")
+                        and (now - ((\$now.started_at // (now | todate)) | sub(\"\\\\.[0-9]+\"; \"\") | fromdate)) > 240
+                      then \"hung \(\$now.name)\"
+                      elif \$own == 0 then \"\" else \"at \(\$now.name)\" end
+                  else
+                    ([\$s[] | select(.conclusion == \"failure\" or .conclusion == \"cancelled\" or .conclusion == \"timed_out\")][0]) as \$bad
+                    | if \$bad == null then \"\"
+                      elif \$bad.number < \$own then \"before \(\$bad.name)\" else \"in \(\$bad.name)\" end
+                  end" 2>/dev/null || true
+            }
+
+            # The workflow run a job belongs to, and starting its failed and
+            # skipped jobs again, or the whole run where GitHub sees none that
+            # failed. It refuses both while the run is still busy, so a refusal
+            # is asked again on the next tick.
+            run_of() { GH_TOKEN=$CHECKS_TOKEN gh api "/repos/$REPO/actions/jobs/$1" --jq .run_id 2>/dev/null; }
+            start_again() {
+              local run
+              run=$(run_of "$1") && [ -n "$run" ] || return 1
+              GH_TOKEN=$CHECKS_TOKEN gh api -X POST "/repos/$REPO/actions/runs/$run/rerun-failed-jobs" > /dev/null 2>&1 \
+                || GH_TOKEN=$CHECKS_TOKEN gh api -X POST "/repos/$REPO/actions/runs/$run/rerun" > /dev/null 2>&1
+            }
+            stop_run() {
+              local run
+              run=$(run_of "$1") && [ -n "$run" ] || return 1
+              GH_TOKEN=$CHECKS_TOKEN gh api -X POST "/repos/$REPO/actions/runs/$run/cancel" > /dev/null 2>&1
             }
 
             # Budget: 144 ticks of 5s is a hard 12-minute cap per round, and
@@ -520,6 +626,13 @@ jobs:
             CHECK=missing
             UNRUNNABLE_HEAD=""
             RESTRIPS=0
+            # What did not begin is started again once, whatever it was: a
+            # checkout that hangs, an install that fell over, containers that
+            # never came up. A test that ran and is red is never started again.
+            AGAIN=""
+            AGAIN_IDS=" "
+            STOPPED=""
+            NOT_BEGUN=""
             # How long 'missing' may persist on a bot-pushed head before it
             # counts as unrunnable. A real run's check appears within seconds;
             # two minutes is slack for a busy runner queue, not a diagnosis.
@@ -548,10 +661,48 @@ jobs:
                 CHECK=""
                 ALL_GREEN=true
                 RED=""
+                RED_RAN=false
+                NOT_BEGUN=""
+                NOT_BEGUN_IDS=""
                 CHECK_MISSING=false
                 CHECK_ACTION_REQUIRED=false
                 for name in $AWAITED; do
-                  state=$(run_state "$PR_HEAD" "$name")
+                  read -r state id <<< "$(run_state "$PR_HEAD" "$name")"
+                  # Just started again: its old end shows for a moment longer.
+                  case "$AGAIN_IDS" in *" $id "*) state=queued ;; esac
+                  at=""
+                  case "$state" in
+                    failure|cancelled|timed_out|skipped) at=$(place "$id" "$name") ;;
+                    in_progress) if [ $((i % 12)) -eq 0 ]; then at=$(place "$id" "$name"); fi ;;
+                  esac
+                  case "$at" in
+                    "hung "*)
+                      # Stopping the run stops every job of it, so what is
+                      # cancelled from here on was cancelled by this gate.
+                      if [ -z "$AGAIN$STOPPED" ] && stop_run "$id"; then
+                        STOPPED=true
+                        echo "  '$name' has been in '${at#hung }' for over four minutes; stopped its run to start it again."
+                      fi ;;
+                  esac
+                  # A cancelled job is this gate's own doing, or somebody else's
+                  # decision. Only the first is started again, and then it does
+                  # not matter how far the job had got.
+                  if [ "$state" = cancelled ]; then
+                    if [ -n "$STOPPED" ] && [ -z "$AGAIN" ]; then
+                      at="before the stop of its run"
+                    elif [ -n "$at" ]; then
+                      at="in ${at#* }"
+                    fi
+                  fi
+                  case "$at" in
+                    "before "*)
+                      NOT_BEGUN="${NOT_BEGUN:+$NOT_BEGUN, }'$name' ended in '${at#before }'"
+                      NOT_BEGUN_IDS="$NOT_BEGUN_IDS $id"
+                      state=not-begun ;;
+                    "in "*)
+                      RED_RAN=true
+                      if [ "$state" = cancelled ]; then RED_AT="'$name' was cancelled in '${at#in }'"; else RED_AT="'$name' is red in '${at#in }'"; fi ;;
+                  esac
                   CHECK="${CHECK:+$CHECK }$name=$state"
                   [ "$state" = success ] || ALL_GREEN=false
                   case "$state" in
@@ -565,9 +716,34 @@ jobs:
                   CI_RESULT=success
                   break
                 fi
+                # A push to the branch cancels the checks of the head before it,
+                # and that head is not the one to judge.
+                if [ "$RED" = cancelled ] && [ "$(gh pr view "$PR_NUMBER" --json headRefOid --jq '.headRefOid' 2>/dev/null || echo "$PR_HEAD")" != "$PR_HEAD" ]; then
+                  sleep 5
+                  continue
+                fi
                 if [ -n "$RED" ]; then
                   CI_RESULT="$RED"
+                  # What did not begin beside it no longer matters.
+                  NOT_BEGUN=""
                   break
+                fi
+                if [ -n "$NOT_BEGUN" ]; then
+                  if [ -n "$AGAIN" ]; then
+                    CI_RESULT=not-begun
+                    break
+                  fi
+                  # shellcheck disable=SC2086
+                  set -- $NOT_BEGUN_IDS
+                  if start_again "$1"; then
+                    echo "  $(echo "$NOT_BEGUN" | sed "s/' ended/' did not begin: it ended/g"). Started again; a second time it will not be."
+                    AGAIN=true
+                    AGAIN_IDS="$NOT_BEGUN_IDS "
+                    CI_RESULT=again
+                    break
+                  fi
+                  sleep 5
+                  continue
                 fi
                 # action_required is what a never-executed run reports, but it
                 # is also what a run legitimately waiting on approval reports,
@@ -597,9 +773,16 @@ jobs:
               # red test. Reclassify it rather than reporting a failure that
               # did not happen; the recovery below produces a head whose red,
               # if it comes, is real.
+              # A job that got as far as the project's command did run, whoever
+              # the head's author is, so its red is a red.
+              if [ "$CI_RESULT" = again ]; then
+                CI_RESULT=pending
+                NOT_BEGUN=""
+                continue
+              fi
               case "$CI_RESULT" in
                 failure|cancelled|timed_out)
-                  if [ -n "$PR_HEAD" ] && head_is_bot "$PR_HEAD"; then
+                  if [ "$RED_RAN" != true ] && [ -n "$PR_HEAD" ] && head_is_bot "$PR_HEAD"; then
                     echo "'$CI_RESULT' was reported on bot-pushed head $PR_HEAD, which never ran; treating it as unrunnable."
                     UNRUNNABLE_HEAD="$PR_HEAD"
                     CI_RESULT=pending
@@ -637,10 +820,36 @@ jobs:
                 echo "::error::Merge not performed for PR #$PR_NUMBER: $WHY"
                 gh pr comment "$PR_NUMBER" --body "**Merge not performed: the PR head cannot produce a CI check.** The $WHY Re-trigger to-preprod from the session with a push that changes \`.pr-description.md\` (\`/to-preprod\` step 8): its strip is a PAT push, which starts a real check run, and it merges on the green that follows. A push that leaves that file alone starts no to-preprod run. Do not read this as a test failure."
               else
-                # Timeouts report the last observed run states (e.g. skipped)
-                # so the operator sees why the gate never resolved.
-                echo "::error::CI status '$CI_RESULT' (last check state: '$CHECK') for PR #$PR_NUMBER; merge not performed."
-                gh pr comment "$PR_NUMBER" --body "**Merge not performed: CI status was '$CI_RESULT'** (last check state: '$CHECK'). Fix the failure (or wait for CI to finish) and merge manually with \`gh pr merge $PR_NUMBER --merge\`, or fix it in the session and re-trigger to-preprod: a push re-triggers it only when it changes \`.pr-description.md\` (\`/to-preprod\` step 8)."
+                # Three different things, and each sends the reader somewhere
+                # else: the tests are red, they are still running, or they never
+                # began.
+                WHERE=""
+                if [ "$RED_RAN" = true ]; then
+                  WHERE=" $RED_AT."
+                elif [ "$CI_RESULT" = pending ] && [ -z "$NOT_BEGUN" ]; then
+                  for name in $AWAITED; do
+                    read -r state id <<< "$(run_state "${PR_HEAD:-none}" "$name")"
+                    case "$state" in
+                      queued|waiting|pending|requested) NOT_BEGUN="${NOT_BEGUN:+$NOT_BEGUN, }'$name' is still waiting for a machine"; continue ;;
+                      in_progress) ;;
+                      *) continue ;;
+                    esac
+                    at=$(place "$id" "$name")
+                    case "$at" in
+                      "at Run checks"|"at Run tests") WHERE="$WHERE '$name' is still in '${at#at }'." ;;
+                      "at "*|"hung "*) NOT_BEGUN="${NOT_BEGUN:+$NOT_BEGUN, }'$name' is still in '${at#* }'" ;;
+                    esac
+                  done
+                fi
+                if [ -n "$NOT_BEGUN" ]; then
+                  echo "::error::The tests of PR #$PR_NUMBER did not begin: $NOT_BEGUN (last check state: '$CHECK'). Merge not performed."
+                  gh pr comment "$PR_NUMBER" --body "**Merge not performed: the tests did not begin: $NOT_BEGUN.** That is before the project's own command, so no test has said anything about the code.${AGAIN:+ It was started again once already.} Look at that step in the run: a checkout or a machine that hangs passes by itself, but an install or a container that fails twice can be the change, such as a lockfile that does not go with \`package.json\`, or a version in \`.nvmrc\` or \`.postgres-version\`. Fix that if it is so, and re-trigger to-preprod from the session with a push that changes \`.pr-description.md\` (\`/to-preprod\` step 8)."
+                else
+                  # Timeouts report the last observed run states (e.g. skipped)
+                  # so the operator sees why the gate never resolved.
+                  echo "::error::CI status '$CI_RESULT' (last check state: '$CHECK') for PR #$PR_NUMBER; merge not performed.$WHERE"
+                  gh pr comment "$PR_NUMBER" --body "**Merge not performed: CI status was '$CI_RESULT'** (last check state: '$CHECK').$WHERE Fix the failure (or wait for CI to finish) and merge manually with \`gh pr merge $PR_NUMBER --merge\`, or fix it in the session and re-trigger to-preprod: a push re-triggers it only when it changes \`.pr-description.md\` (\`/to-preprod\` step 8). On the same files it goes on with the checks that are running."
+                fi
               fi
               exit 1
             fi
@@ -660,6 +869,7 @@ jobs:
   merge:
     needs: gate
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     # The only job that writes preprod, so the only one that holds the
     # lock. Queued, never cancelled: a merge interrupted between the PR
     # merge and the sweep leaves preprod carrying a signal file.
@@ -671,6 +881,7 @@ jobs:
       pull-requests: write
     steps:
       - uses: actions/checkout@v7
+        timeout-minutes: 5
         with:
           fetch-depth: 0
           filter: blob:none
@@ -678,12 +889,11 @@ jobs:
       - name: Merge the PR into preprod
         if: needs.gate.outputs.review != 'true'
         env:
+          PR_NUMBER: ${{ needs.gate.outputs.pr_number }}
+          FEATURE_BRANCH: ${{ needs.gate.outputs.feature_branch }}
+          GATED_HEAD: ${{ needs.gate.outputs.head_sha }}
           GH_TOKEN: ${{ secrets.PAT_TOKEN }}
         run: |
-          PR_NUMBER="${{ needs.gate.outputs.pr_number }}"
-          FEATURE_BRANCH="${{ needs.gate.outputs.feature_branch }}"
-          GATED_HEAD="${{ needs.gate.outputs.head_sha }}"
-
           # The gate saw its green on one head. If the branch moved while
           # this job waited for the lock, that green is not this head's, and
           # the merge is refused rather than trusted. An unanswerable lookup
@@ -733,6 +943,8 @@ jobs:
       - name: Promote this feature's ADR claims to landed
         continue-on-error: true
         env:
+          FEATURE_BRANCH: ${{ needs.gate.outputs.feature_branch }}
+          REPO: ${{ github.repository }}
           GH_TOKEN: ${{ secrets.PAT_TOKEN }}
         run: |
           set -uo pipefail
@@ -740,9 +952,7 @@ jobs:
           # The branch comes from the gate job; PR_NUMBER is read back from
           # the API rather than from the gate's output, because what matters
           # here is whether the PR is MERGED, not which number it has.
-          FEATURE_BRANCH="${{ needs.gate.outputs.feature_branch }}"
           FEATURE_NAME="${FEATURE_BRANCH#feature/}"
-          REPO="${{ github.repository }}"
 
           PR_NUMBER=$(gh pr list --head "$FEATURE_BRANCH" --base preprod --state all \
             --json number,state --jq 'map(select(.state=="MERGED")) | .[0].number // empty' 2>/dev/null || true)
@@ -798,10 +1008,10 @@ jobs:
 
       - name: Sweep signal files out of preprod
         env:
+          FEATURE_BRANCH: ${{ needs.gate.outputs.feature_branch }}
+          REPO: ${{ github.repository }}
           GH_TOKEN: ${{ secrets.PAT_TOKEN }}
         run: |
-          FEATURE_BRANCH="${{ needs.gate.outputs.feature_branch }}"
-
           # Belt and braces. The cleanup above is supposed to leave preprod clean,
           # but a signal file that does reach preprod is invisible until it breaks
           # something far away: an inherited .harness-feature renames a future
@@ -843,7 +1053,7 @@ jobs:
 
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git"
+          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/$REPO.git"
 
           for attempt in 1 2 3; do
             git fetch origin preprod 2>/dev/null || true
@@ -871,4 +1081,6 @@ jobs:
           echo "::warning::Could not push the preprod signal-file sweep after 3 attempts."
 
       - name: Delete source claude/ branch
-        run: git push origin --delete ${{ github.ref_name }} || true
+        env:
+          BRANCH: ${{ github.ref_name }}
+        run: git push origin --delete "$BRANCH" || true

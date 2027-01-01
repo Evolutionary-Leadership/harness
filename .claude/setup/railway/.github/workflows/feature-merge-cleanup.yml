@@ -11,13 +11,18 @@ jobs:
       github.event.pull_request.merged == true &&
       startsWith(github.event.pull_request.head.ref, 'feature/')
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
     steps:
+      # Whoever opens a pull request chooses the name of its branch, so the name
+      # reaches every script through env:, as data, and never as part of the
+      # script's text.
       - name: Extract feature name
         id: feature
+        env:
+          BRANCH: ${{ github.event.pull_request.head.ref }}
         run: |
-          BRANCH="${{ github.event.pull_request.head.ref }}"
           FEATURE_NAME="${BRANCH#feature/}"
           echo "name=$FEATURE_NAME" >> "$GITHUB_OUTPUT"
           echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
@@ -26,48 +31,71 @@ jobs:
         env:
           RAILWAY_ACCOUNT_TOKEN: ${{ secrets.RAILWAY_ACCOUNT_TOKEN }}
           RAILWAY_PROJECT_ID: ${{ secrets.RAILWAY_PROJECT_ID }}
+          FEATURE_NAME: ${{ steps.feature.outputs.name }}
         run: |
           if [ -z "$RAILWAY_ACCOUNT_TOKEN" ] || [ -z "$RAILWAY_PROJECT_ID" ]; then
             echo "Skipping: RAILWAY_ACCOUNT_TOKEN or RAILWAY_PROJECT_ID not set."
             exit 0
           fi
 
-          FEATURE_NAME="${{ steps.feature.outputs.name }}"
           PROJECT_ID="$RAILWAY_PROJECT_ID"
           API_URL="https://backboard.railway.com/graphql/v2"
 
+          # Asked up to three times, and only believed with an answer in it.
+          # "It is gone" and "nobody answered" must not look the same: this is
+          # the one place that deletes the environment, and it costs money for
+          # as long as it runs.
           gql() {
-            local resp
-            resp=$(curl -s -X POST "$API_URL" \
-              -H "Authorization: Bearer $RAILWAY_ACCOUNT_TOKEN" \
-              -H "Content-Type: application/json" \
-              -d "{\"query\":\"$1\"}") || true
-            if echo "$resp" | jq . >/dev/null 2>&1; then
-              echo "$resp"
-            else
-              echo '{"data":null}'
-            fi
+            local resp attempt
+            for attempt in 1 2 3; do
+              [ "$attempt" = 1 ] || sleep 10
+              resp=$(curl -s --max-time 30 -X POST "$API_URL" \
+                -H "Authorization: Bearer $RAILWAY_ACCOUNT_TOKEN" \
+                -H "Content-Type: application/json" \
+                -d "{\"query\":\"$1\"}") || true
+              if printf '%s' "$resp" | jq -e '.data != null and ((.errors // []) | length) == 0' >/dev/null 2>&1; then
+                printf '%s' "$resp"
+                return 0
+              fi
+            done
+            return 1
+          }
+          still_there() {
+            echo "::error::The feature environment '$FEATURE_NAME' may still be running: $1. Look in the Railway dashboard, and delete it there if it is still there."
+            exit 1
+          }
+          # The environment's id, empty when there is none by that name.
+          environment() {
+            local envs
+            envs=$(gql "query { environments(projectId: \\\"$PROJECT_ID\\\") { edges { node { id name } } } }") || return 1
+            printf '%s' "$envs" | jq -er '.data.environments.edges | type' >/dev/null 2>&1 || return 1
+            printf '%s' "$envs" | jq -r --arg name "$FEATURE_NAME" '[.data.environments.edges[].node | select(.name == $name)][0].id // empty'
           }
 
-          # Find the environment ID by name
-          ENVS=$(gql "query { environments(projectId: \\\"$PROJECT_ID\\\") { edges { node { id name } } } }")
-          ENV_ID=$(echo "$ENVS" | jq -r ".data.environments.edges[].node | select(.name == \"$FEATURE_NAME\") | .id // empty")
-
+          ENV_ID=$(environment) || still_there "Railway did not say which environments there are"
           if [ -z "$ENV_ID" ]; then
-            echo "Warning: environment '$FEATURE_NAME' not found, may already be deleted."
+            echo "There is no environment '$FEATURE_NAME' (any more), so there is nothing to delete."
             exit 0
           fi
 
           echo "Deleting Railway environment '$FEATURE_NAME' (ID: $ENV_ID)..."
-          gql "mutation { environmentDelete(id: \\\"$ENV_ID\\\") }"
+          if ! gql "mutation { environmentDelete(id: \\\"$ENV_ID\\\") }" >/dev/null; then
+            # The first try may have worked without its answer arriving.
+            ENV_ID=$(environment) || still_there "Railway did not confirm that it is deleted"
+            [ -z "$ENV_ID" ] || still_there "Railway refused to delete it"
+          fi
           echo "Railway environment '$FEATURE_NAME' deleted."
 
+      # An environment that could not be deleted makes this run red. The rest is
+      # cleaned up all the same.
       - name: Delete feature branch
+        if: ${{ !cancelled() }}
         run: |
-          BRANCH="${{ steps.feature.outputs.branch }}"
-          gh api -X DELETE "repos/${{ github.repository }}/git/refs/heads/$BRANCH" \
+          gh api -X DELETE "repos/$REPO/git/refs/heads/$BRANCH" \
             || echo "Warning: branch may already be deleted."
         env:
+          BRANCH: ${{ steps.feature.outputs.branch }}
+          REPO: ${{ github.repository }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       # The feature-context file (see .claude/HARNESS.md) lives only while a
@@ -77,10 +105,10 @@ jobs:
       # this step is the net for merges that bypassed /to-preprod (the GitHub
       # UI merge button, a manual git merge), so neither lingers on preprod.
       - name: Remove leftover feature context and feature environment variables from preprod
+        if: ${{ !cancelled() }}
         run: |
-          SLUG="${{ steps.feature.outputs.name }}"
           git clone --depth 1 --branch preprod \
-            "https://x-access-token:${GITHUB_TOKEN}@github.com/${{ github.repository }}.git" preprod-clone
+            "https://x-access-token:${GITHUB_TOKEN}@github.com/$REPO.git" preprod-clone
           cd preprod-clone
           LEFT=""
           for FILE in ".harness/feature-context/${SLUG}.md" ".harness/journey/${SLUG}.md" ".harness/env/${SLUG}.env"; do
@@ -91,7 +119,7 @@ jobs:
           if [ -n "$LEFT" ]; then
             git config user.name "github-actions[bot]"
             git config user.email "github-actions[bot]@users.noreply.github.com"
-            git rm -q -r $LEFT
+            git rm -q -r -- $LEFT
             git commit -m "chore: remove feature context for merged ${SLUG}"
             git push origin preprod \
               || echo "Warning: could not push context cleanup to preprod (branch protection?)."
@@ -109,4 +137,6 @@ jobs:
               || echo "Warning: could not retire features/${SLUG}.md on coordination."
           fi
         env:
+          SLUG: ${{ steps.feature.outputs.name }}
+          REPO: ${{ github.repository }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

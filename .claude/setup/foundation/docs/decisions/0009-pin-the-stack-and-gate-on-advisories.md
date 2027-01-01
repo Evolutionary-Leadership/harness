@@ -2,6 +2,11 @@
 
 - **Status**: Accepted. Supersedes "Pin TypeScript and ESLint below latest" ([0002](./0002-pin-typescript-and-eslint-below-latest.md))
 - **Date**: 2026-11-11
+- **Amended**: 2026-12-31. `pnpm check:audit` now fails the pull request that brings
+  an advisory in, by comparing with its base, and no longer every pull request after
+  a disclosure. One that comes out later is an issue within the week, from
+  `.github/workflows/dependency-advisories.yml`. The registry has to answer only
+  when the packages change.
 
 ## Context
 
